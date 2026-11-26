@@ -125,6 +125,8 @@ class DeferredEnvironmentPass: Owner
         uniform float fogEnd;
 
         uniform bool enableSSAO;
+        uniform bool enableNttLighting;
+        uniform sampler2D nttInformationBuffer;
 
         in vec2 texCoord;
 
@@ -418,6 +420,24 @@ class DeferredEnvironmentPass: Owner
             // Occlusion
             radiance *= occlusion;
 
+            // Optional model-only fill: use the existing object-picking classification.
+            // Fetch an exact texel so entity IDs never interpolate across silhouettes.
+            if (enableNttLighting)
+            {
+                ivec2 infoSize = textureSize(nttInformationBuffer, 0);
+                ivec2 pixel = clamp(ivec2(texCoord * vec2(infoSize)), ivec2(0), infoSize - ivec2(1));
+                if (texelFetch(nttInformationBuffer, pixel, 0).x == 2.0)
+                {
+                    // Independent, unshadowed character key light.
+                    const vec3 keyColor = vec3(1.0, 0.85, 0.65);
+                    const float keyStrength = 1.35;
+                    const float ambientStrength = 0.10;
+                    vec3 keyDirection = normalize(vec3(-0.4, 0.6, 1.0));
+                    float diffuse = max(dot(normalize(N), keyDirection), 0.0);
+                    radiance = albedo * (vec3(ambientStrength)+ keyColor * keyStrength * diffuse);
+                }
+            }
+
             // Fog
             float linearDepth = abs(eyePos.z);
             float fogFactor = clamp((fogEnd - linearDepth) / (fogEnd - fogStart), 0.0, 1.0);
@@ -466,6 +486,9 @@ class DeferredEnvironmentPass: Owner
     GLint camInvViewMatrixLoc;
 
     GLint enableSSAOLoc;
+    GLint enableNttLightingLoc;
+    GLint nttInformationBufferLoc;
+    bool enableNttLighting = false;
 
     GBuffer gbuffer;
     CascadedShadowMap shadowMap;
@@ -597,6 +620,8 @@ class DeferredEnvironmentPass: Owner
         useEnvironmentMapLoc = glGetUniformLocation(envPassShaderProgram, "useEnvironmentMap");
 
         enableSSAOLoc = glGetUniformLocation(envPassShaderProgram, "enableSSAO");
+        enableNttLightingLoc = glGetUniformLocation(envPassShaderProgram, "enableNttLighting");
+        nttInformationBufferLoc = glGetUniformLocation(envPassShaderProgram, "nttInformationBuffer");
 
         camProjectionMatrixLoc = glGetUniformLocation(envPassShaderProgram, "camProjectionMatrix");
         camViewMatrixLoc = glGetUniformLocation(envPassShaderProgram, "camViewMatrix");
@@ -743,6 +768,13 @@ class DeferredEnvironmentPass: Owner
         }
 
         glUniform1i(enableSSAOLoc, enableSSAO);
+        glUniform1i(enableNttLightingLoc, enableNttLighting);
+        glUniform1i(nttInformationBufferLoc, 6);
+        if (enableNttLighting)
+        {
+            glActiveTexture(GL_TEXTURE6);
+            glBindTexture(GL_TEXTURE_2D, gbuffer.informationTexture);
+        }
 
         glActiveTexture(GL_TEXTURE0);
 
@@ -771,6 +803,12 @@ class DeferredEnvironmentPass: Owner
 
         glActiveTexture(GL_TEXTURE5);
         glBindTexture(GL_TEXTURE_2D, 0);
+
+        if (enableNttLighting)
+        {
+            glActiveTexture(GL_TEXTURE6);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
 
         glActiveTexture(GL_TEXTURE8);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);

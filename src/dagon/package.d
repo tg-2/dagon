@@ -90,6 +90,7 @@ public
     import dagon.graphics.particleInstances;
     import dagon.graphics.particleBounce;
     import dagon.graphics.widgets;
+    import dagon.graphics.boneInstances;
     import dagon.graphics.gbuffer;
     import dagon.graphics.deferred;
     
@@ -99,6 +100,7 @@ public
     import dagon.graphics.materials.shadeless;
     import dagon.graphics.materials.particleInstanced;
     import dagon.graphics.materials.widget;
+    import dagon.graphics.materials.boneInstanced;
     import dagon.graphics.materials.shadelessBone;
     import dagon.graphics.materials.shadelessMorph;
     import dagon.graphics.materials.buildingSummon;

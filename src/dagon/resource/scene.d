@@ -79,6 +79,7 @@ import dagon.graphics.materials.colorHUD;
 import dagon.graphics.materials.colorHUD2;
 import dagon.graphics.materials.minimap;
 import dagon.graphics.materials.particle;
+import dagon.graphics.materials.particleInstanced;
 import dagon.graphics.framebuffer;
 import dagon.graphics.gbuffer;
 import dagon.graphics.deferred;
@@ -369,6 +370,7 @@ class Scene: BaseScene
     BoneBackend boneMaterialBackend;
     TerrainBackend2 terrainMaterialBackend;
     ShadelessBackend shadelessMaterialBackend;
+    ParticleInstancedBackend particleInstancedMaterialBackend;
     ShadelessColorBackend shadelessColorMaterialBackend;
     ShadelessBoneBackend shadelessBoneMaterialBackend;
     ShadelessMorphBackend shadelessMorphMaterialBackend;
@@ -898,6 +900,7 @@ class Scene: BaseScene
         boneMaterialBackend = New!BoneBackend(assetManager);
         terrainMaterialBackend = New!TerrainBackend2(assetManager);
         shadelessMaterialBackend = New!ShadelessBackend(assetManager);
+        particleInstancedMaterialBackend = New!ParticleInstancedBackend(assetManager);
         shadelessColorMaterialBackend = New!ShadelessColorBackend(assetManager);
         shadelessBoneMaterialBackend = New!ShadelessBoneBackend(assetManager);
         shadelessMorphMaterialBackend = New!ShadelessMorphBackend(assetManager);

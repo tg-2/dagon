@@ -87,6 +87,7 @@ public
     import dagon.graphics.framebuffer;
     import dagon.graphics.postproc;
     import dagon.graphics.particles;
+    import dagon.graphics.particleInstances;
     import dagon.graphics.gbuffer;
     import dagon.graphics.deferred;
     
@@ -94,6 +95,7 @@ public
     import dagon.graphics.materials.morph;
     import dagon.graphics.materials.bone;
     import dagon.graphics.materials.shadeless;
+    import dagon.graphics.materials.particleInstanced;
     import dagon.graphics.materials.shadelessBone;
     import dagon.graphics.materials.shadelessMorph;
     import dagon.graphics.materials.buildingSummon;

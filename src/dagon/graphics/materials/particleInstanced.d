@@ -31,6 +31,7 @@ class ParticleInstancedBackend: GLSLMaterialBackend
         layout (location = 1) in vec4 ia_VelocityExtra; // velocity per second, angle (relativeTwirl) or scale rate (decaying)
         layout (location = 2) in ivec4 ia_Ints;         // birth frame, lifetime, animation frame, flags
         layout (location = 3) in vec4 ia_Extra;         // angle increment, acceleration (relativeTwirl), total lifetime (decaying)
+        layout (location = 4) in vec4 ia_Bounced;       // position computed by ParticleBounceProgram (w = 1), if useBounced
 
         uniform mat4 viewMatrix;
         uniform mat4 projectionMatrix;
@@ -46,6 +47,7 @@ class ParticleInstancedBackend: GLSLMaterialBackend
         uniform int numCurves;
         uniform sampler2D atlas;    // entry m: texture coordinates of corners 0 (xy) and 2 (zw) of animation frame m
         uniform sampler2D bases;    // entries 2b and 2b+1: position and rotation of base object b
+        uniform bool useBounced;    // standard particles that bump off the ground: position from ia_Bounced
 
         out vec2 texCoord;
         out float particleAlpha;
@@ -115,6 +117,7 @@ class ParticleInstancedBackend: GLSLMaterialBackend
                         if ((flags & 4) != 0) position = rotateQ(entry(bases, 2 * b + 1), offset) + basePosition;
                         else position = offset + basePosition;
                     }
+                    else if (useBounced && ia_Bounced.w > 0.5) position = ia_Bounced.xyz;
                     else position = offset;
                 }
             }
@@ -191,6 +194,7 @@ class ParticleInstancedBackend: GLSLMaterialBackend
     GLint numCurvesLoc;
     GLint atlasLoc;
     GLint basesLoc;
+    GLint useBouncedLoc;
 
     GLint diffuseTextureLoc;
     GLint colorLoc;
@@ -217,6 +221,7 @@ class ParticleInstancedBackend: GLSLMaterialBackend
         numCurvesLoc = glGetUniformLocation(shaderProgram, "numCurves");
         atlasLoc = glGetUniformLocation(shaderProgram, "atlas");
         basesLoc = glGetUniformLocation(shaderProgram, "bases");
+        useBouncedLoc = glGetUniformLocation(shaderProgram, "useBounced");
 
         diffuseTextureLoc = glGetUniformLocation(shaderProgram, "diffuseTexture");
         colorLoc = glGetUniformLocation(shaderProgram, "color");
@@ -235,8 +240,9 @@ class ParticleInstancedBackend: GLSLMaterialBackend
     }
 
     // the same for all particles of a particle type
-    final void setType(float gravity, int framesPerMesh, int numMeshes, Vector4f quad, ParticleTable curves, ParticleTable atlas)
+    final void setType(float gravity, int framesPerMesh, int numMeshes, Vector4f quad, ParticleTable curves, ParticleTable atlas, bool useBounced = false)
     {
+        glUniform1i(useBouncedLoc, useBounced ? 1 : 0);
         glUniform1f(gravityLoc, gravity);
         glUniform1i(framesPerMeshLoc, framesPerMesh);
         glUniform1i(numMeshesLoc, numMeshes);

@@ -88,6 +88,7 @@ public
     import dagon.graphics.postproc;
     import dagon.graphics.particles;
     import dagon.graphics.particleInstances;
+    import dagon.graphics.particleBounce;
     import dagon.graphics.gbuffer;
     import dagon.graphics.deferred;
     

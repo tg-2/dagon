@@ -2,7 +2,8 @@
  * Backends for widgets drawn with instancing (see dagon.graphics.widgets): the vertex shader places each instance at
  * the position computed by WidgetPlacementProgram (attribute 4), rotated around the z axis (attribute 5).
  * WidgetBackend has the fragment shader of GeometryPassBackend (so subclasses can change it the same way),
- * WidgetShadowBackend the one of ShadowBackend.
+ * WidgetShadowBackend the one of ShadowBackend, WidgetShadelessBackend the one of ShadelessBackend (transparent and
+ * additive parts, e.g. of crystals, drawn in the transparent pass).
  * OpenGL 3.3 core, using only features that are also in OpenGL ES 3.0 / WebGL 2.
  */
 module dagon.graphics.materials.widget;
@@ -15,6 +16,7 @@ import dagon.graphics.material;
 import dagon.graphics.materials.generic;
 import dagon.graphics.gbuffer: GeometryPassBackend;
 import dagon.graphics.shadow: ShadowBackend;
+import dagon.graphics.materials.shadeless: ShadelessBackend;
 
 // rotation of a model vertex around the z axis and translation to the computed position
 enum widgetPlacementGLSL = "
@@ -87,6 +89,50 @@ class WidgetBackend: GeometryPassBackend
 }
 
 class WidgetShadowBackend: ShadowBackend
+{
+    private string widgetVsText =
+    "
+        #version 330 core
+        precision highp float;
+
+        uniform mat4 viewMatrix;
+        uniform mat4 projectionMatrix;
+
+        layout (location = 0) in vec3 va_Vertex;
+        layout (location = 2) in vec2 va_Texcoord;
+" ~ widgetPlacementGLSL ~ "
+        out vec2 texCoord;
+
+        void main()
+        {
+            texCoord = va_Texcoord;
+            if (ia_Placement.w < 0.5)
+            {
+                gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+                return;
+            }
+            gl_Position = projectionMatrix * viewMatrix * vec4(ia_Placement.xyz + widgetRotate(va_Vertex), 1.0);
+        }
+    ";
+
+    override string vertexShaderSrc() { return widgetVsText; }
+
+    GLint viewMatrixLoc;
+
+    this(Owner o)
+    {
+        super(o);
+        viewMatrixLoc = glGetUniformLocation(shaderProgram, "viewMatrix");
+    }
+
+    override void bind(GenericMaterial mat, RenderingContext* rc)
+    {
+        super.bind(mat, rc);
+        glUniformMatrix4fv(viewMatrixLoc, 1, GL_FALSE, rc.viewMatrix.arrayof.ptr);
+    }
+}
+
+class WidgetShadelessBackend: ShadelessBackend
 {
     private string widgetVsText =
     "

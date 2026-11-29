@@ -377,6 +377,7 @@ class Scene: BaseScene
     ParticleBounceProgram particleBounceProgram;
     WidgetBackend widgetMaterialBackend;
     WidgetShadowBackend widgetShadowBackend;
+    WidgetShadelessBackend widgetShadelessBackend;
     WidgetPlacementProgram widgetPlacementProgram;
     ShadelessColorBackend shadelessColorMaterialBackend;
     ShadelessBoneBackend shadelessBoneMaterialBackend;
@@ -911,6 +912,7 @@ class Scene: BaseScene
         particleBounceProgram = New!ParticleBounceProgram(assetManager);
         widgetMaterialBackend = New!WidgetBackend(assetManager);
         widgetShadowBackend = New!WidgetShadowBackend(assetManager);
+        widgetShadelessBackend = New!WidgetShadelessBackend(assetManager);
         widgetPlacementProgram = New!WidgetPlacementProgram(assetManager);
         shadelessColorMaterialBackend = New!ShadelessColorBackend(assetManager);
         shadelessBoneMaterialBackend = New!ShadelessBoneBackend(assetManager);

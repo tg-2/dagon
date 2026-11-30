@@ -25,6 +25,7 @@ enum BoneInstanceAttrib
     Rotation = 8,
     Information = 9,
     Parameters = 10,
+    Effects = 11,
 }
 
 struct BoneInstance
@@ -37,8 +38,12 @@ struct BoneInstance
     float bulk = 1.0f;             // scaling of the vertices before skinning
     float petrified = 0.0f;        // 1: petrified look
     float castsShadow = 1.0f;      // 0: not drawn in the shadow pass
+    float alpha = 1.0f;            // alpha and energy of transparent creatures (InstancedShadelessBoneBackend),
+    float energy = 1.0f;           // used when hasAlphaEnergy is 1, otherwise those of the material
+    float hasAlphaEnergy = 0.0f;
+    float slimed = 0.0f;           // 1: slime texture instead of the diffuse texture (InstancedBoneBackend)
 }
-static assert(BoneInstance.sizeof == 64);
+static assert(BoneInstance.sizeof == 80);
 
 // all frames of a model: pose p, bone b is the matrix at entries 4*(p*numBones+b) .. +3 (its columns)
 class PoseTable: Owner
@@ -119,7 +124,8 @@ class BoneInstanceBuffer: Owner
 
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
         static foreach (k, attrib; [BoneInstanceAttrib.PositionScale, BoneInstanceAttrib.Rotation,
-                                    BoneInstanceAttrib.Information, BoneInstanceAttrib.Parameters])
+                                    BoneInstanceAttrib.Information, BoneInstanceAttrib.Parameters,
+                                    BoneInstanceAttrib.Effects])
         {
             glEnableVertexAttribArray(attrib);
             glVertexAttribPointer(attrib, 4, GL_FLOAT, GL_FALSE, BoneInstance.sizeof, cast(void*)(16 * k));

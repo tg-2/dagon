@@ -3,7 +3,8 @@
  * the bone matrices of the frame of each instance from the pose table, then rotate, scale and translate by the
  * instance. The fragment shaders are the ones of BoneBackend, ShadelessBoneBackend and BoneShadowBackend, with
  * per-instance values instead of uniforms: `information`; in InstancedBoneBackend `petrified` and the slime texture
- * (slimed creatures); in InstancedShadelessBoneBackend `alpha` and `energy` (transparent creatures).
+ * (slimed creatures); in InstancedShadelessBoneBackend `alpha` and `energy` and then also `petrified` and the slime
+ * texture (transparent creatures, speed-up shadows).
  * OpenGL 3.3 core, using only features that are also in OpenGL ES 3.0 / WebGL 2.
  */
 module dagon.graphics.materials.boneInstanced;
@@ -119,6 +120,26 @@ mixin template PoseTableBinding()
     }
 }
 
+mixin template SlimeTextureBinding()
+{
+    GLint slimeTextureLoc;
+
+    private void initSlimeTexture()
+    {
+        slimeTextureLoc = glGetUniformLocation(shaderProgram, "slimeTexture");
+    }
+
+    // the texture of slimed creatures (after bind)
+    void setSlimeTexture(Texture slime)
+    {
+        glUniform1i(slimeTextureLoc, slimeTextureUnit);
+        glActiveTexture(GL_TEXTURE0 + slimeTextureUnit);
+        if (slime) slime.bind();
+        else glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
+    }
+}
+
 class InstancedBoneBackend: BoneBackend
 {
     private string instancedVsText =
@@ -167,24 +188,13 @@ class InstancedBoneBackend: BoneBackend
     }
 
     mixin PoseTableBinding;
-
-    GLint slimeTextureLoc;
+    mixin SlimeTextureBinding;
 
     this(Owner o)
     {
         super(o);
         initPoseTable();
-        slimeTextureLoc = glGetUniformLocation(shaderProgram, "slimeTexture");
-    }
-
-    // the texture of slimed creatures (after bind)
-    void setSlimeTexture(Texture slime)
-    {
-        glUniform1i(slimeTextureLoc, slimeTextureUnit);
-        glActiveTexture(GL_TEXTURE0 + slimeTextureUnit);
-        if (slime) slime.bind();
-        else glBindTexture(GL_TEXTURE_2D, 0);
-        glActiveTexture(GL_TEXTURE0);
+        initSlimeTexture();
     }
 }
 
@@ -199,21 +209,34 @@ class InstancedShadelessBoneBackend: ShadelessBoneBackend
 
         flat out vec4 instanceInformation;
         flat out vec3 instanceAlphaEnergy;
+        flat out vec2 instancePetrifiedSlimed;
 
         void main()
         {
             texCoord = va_Texcoord;
             instanceInformation = ia_Information;
             instanceAlphaEnergy = ia_Effects.xyz;
+            instancePetrifiedSlimed = vec2(ia_Parameters.z, ia_Effects.w);
             gl_Position = projectionMatrix * viewMatrix * vec4(instanceWorld(skinnedVertex()), 1.0);
         }
     ";
 
     override string vertexShaderSrc() { return instancedVsText; }
+    mixin SlimeTextureBinding;
     override string fragmentShaderSrc()
     {
-        // petrified: from the material, as before; alpha and energy: from the instance if it has them
+        // alpha and energy from the instance if it has them (transparent creatures, speed-up shadows), and then also
+        // petrified and slimed; otherwise (parts of opaque creatures) all from the material, as before
         auto shader = instancedFragment(super.fragmentShaderSrc(), false);
+        shader = replaceOnce(shader, "uniform bool petrified;",
+            "uniform bool petrified;\nflat in vec2 instancePetrifiedSlimed;\nuniform sampler2D slimeTexture;\n" ~
+            "bool instancePetrified() { return instanceAlphaEnergy.z > 0.5 ? instancePetrifiedSlimed.x > 0.5 : petrified; }\n" ~
+            "bool instanceSlimed() { return instanceAlphaEnergy.z > 0.5 && instancePetrifiedSlimed.y > 0.5; }");
+        shader = replaceOnce(shader, "vec4 col = texture(diffuseTexture, texCoord);",
+            "vec4 col = texture(diffuseTexture, texCoord);\n" ~
+            "            vec4 slimeCol = texture(slimeTexture, texCoord);\n" ~
+            "            if (instanceSlimed()) col = slimeCol;");
+        shader = replaceOnce(shader, "if (petrified) {", "if (instancePetrified()) {");
         shader = replaceOnce(shader, "uniform float energy;",
             "uniform float energy;\nflat in vec3 instanceAlphaEnergy;\n" ~
             "float instanceAlpha() { return instanceAlphaEnergy.z > 0.5 ? instanceAlphaEnergy.x : alpha; }\n" ~
@@ -230,6 +253,7 @@ class InstancedShadelessBoneBackend: ShadelessBoneBackend
     {
         super(o);
         initPoseTable();
+        initSlimeTexture();
     }
 }
 

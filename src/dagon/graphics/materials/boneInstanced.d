@@ -2,7 +2,8 @@
  * Backends for skinned meshes drawn with instancing (see dagon.graphics.boneInstances): the vertex shaders skin with
  * the bone matrices of the frame of each instance from the pose table, then rotate, scale and translate by the
  * instance. The fragment shaders are the ones of BoneBackend, ShadelessBoneBackend and BoneShadowBackend, with
- * `information` (and in InstancedBoneBackend `petrified`) taken from the instance instead of uniforms.
+ * per-instance values instead of uniforms: `information`; in InstancedBoneBackend `petrified` and the slime texture
+ * (slimed creatures); in InstancedShadelessBoneBackend `alpha` and `energy` (transparent creatures).
  * OpenGL 3.3 core, using only features that are also in OpenGL ES 3.0 / WebGL 2.
  */
 module dagon.graphics.materials.boneInstanced;
@@ -14,6 +15,7 @@ import derelict.opengl;
 import dagon.core.ownership;
 import dagon.graphics.rc;
 import dagon.graphics.material;
+import dagon.graphics.texture: Texture;
 import dagon.graphics.materials.generic;
 import dagon.graphics.materials.bone: BoneBackend;
 import dagon.graphics.materials.shadelessBone: ShadelessBoneBackend;
@@ -22,6 +24,7 @@ import dagon.graphics.particleInstances: particleTableWidth;
 import dagon.graphics.boneInstances;
 
 enum poseTableUnit = 8;
+enum slimeTextureUnit = 9;
 
 enum boneInstanceGLSL = "
         layout (location = 0) in vec3 va_Vertex0;
@@ -36,6 +39,7 @@ enum boneInstanceGLSL = "
         layout (location = 8) in vec4 ia_Rotation;       // quaternion x, y, z, w
         layout (location = 9) in vec4 ia_Information;
         layout (location = 10) in vec4 ia_Parameters;    // pose index, bulk, petrified, casts shadow
+        layout (location = 11) in vec4 ia_Effects;       // alpha, energy, has alpha and energy, slimed
 
         uniform highp sampler2D poseTable;               // 4 entries (columns) per bone matrix
         uniform mat4 viewMatrix;
@@ -131,12 +135,14 @@ class InstancedBoneBackend: BoneBackend
 
         flat out vec4 instanceInformation;
         flat out float instancePetrified;
+        flat out float instanceSlimed;
 
         void main()
         {
             texCoord = va_Texcoord;
             instanceInformation = ia_Information;
             instancePetrified = ia_Parameters.z;
+            instanceSlimed = ia_Effects.w;
             vec3 normal = (bone(va_BoneIndices.x) * vec4(va_Normal, 0.0)).xyz;
             eyeNormal = (viewMatrix * vec4(instanceRotate(normal), 0.0)).xyz;
             vec4 pos = viewMatrix * vec4(instanceWorld(skinnedVertex()), 1.0);
@@ -148,14 +154,37 @@ class InstancedBoneBackend: BoneBackend
     ";
 
     override string vertexShaderSrc() { return instancedVsText; }
-    override string fragmentShaderSrc() { return instancedFragment(super.fragmentShaderSrc(), true); }
+    override string fragmentShaderSrc()
+    {
+        // slimed: the slime texture instead of the diffuse texture (the other textures are unchanged)
+        auto shader = instancedFragment(super.fragmentShaderSrc(), true);
+        shader = replaceOnce(shader, "uniform sampler2D diffuseTexture;",
+            "uniform sampler2D diffuseTexture;\nuniform sampler2D slimeTexture;\nflat in float instanceSlimed;");
+        return replaceOnce(shader, "vec4 diffuseColor = texture(diffuseTexture, shiftedTexCoord);",
+            "vec4 diffuseColor = texture(diffuseTexture, shiftedTexCoord);\n" ~
+            "            vec4 slimeColor = texture(slimeTexture, shiftedTexCoord);\n" ~
+            "            if (instanceSlimed > 0.5) diffuseColor = slimeColor;");
+    }
 
     mixin PoseTableBinding;
+
+    GLint slimeTextureLoc;
 
     this(Owner o)
     {
         super(o);
         initPoseTable();
+        slimeTextureLoc = glGetUniformLocation(shaderProgram, "slimeTexture");
+    }
+
+    // the texture of slimed creatures (after bind)
+    void setSlimeTexture(Texture slime)
+    {
+        glUniform1i(slimeTextureLoc, slimeTextureUnit);
+        glActiveTexture(GL_TEXTURE0 + slimeTextureUnit);
+        if (slime) slime.bind();
+        else glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
     }
 }
 
@@ -169,17 +198,31 @@ class InstancedShadelessBoneBackend: ShadelessBoneBackend
         out vec2 texCoord;
 
         flat out vec4 instanceInformation;
+        flat out vec3 instanceAlphaEnergy;
 
         void main()
         {
             texCoord = va_Texcoord;
             instanceInformation = ia_Information;
+            instanceAlphaEnergy = ia_Effects.xyz;
             gl_Position = projectionMatrix * viewMatrix * vec4(instanceWorld(skinnedVertex()), 1.0);
         }
     ";
 
     override string vertexShaderSrc() { return instancedVsText; }
-    override string fragmentShaderSrc() { return instancedFragment(super.fragmentShaderSrc(), false); } // petrified: from the material, as before
+    override string fragmentShaderSrc()
+    {
+        // petrified: from the material, as before; alpha and energy: from the instance if it has them
+        auto shader = instancedFragment(super.fragmentShaderSrc(), false);
+        shader = replaceOnce(shader, "uniform float energy;",
+            "uniform float energy;\nflat in vec3 instanceAlphaEnergy;\n" ~
+            "float instanceAlpha() { return instanceAlphaEnergy.z > 0.5 ? instanceAlphaEnergy.x : alpha; }\n" ~
+            "float instanceEnergy() { return instanceAlphaEnergy.z > 0.5 ? instanceAlphaEnergy.y : energy; }");
+        shader = replaceOnce(shader, "frag_color = vec4(toLinear(col.rgb*color.rgb) * energy, col.a * alpha);",
+            "frag_color = vec4(toLinear(col.rgb*color.rgb) * instanceEnergy(), col.a * instanceAlpha());");
+        return replaceOnce(shader, "frag_luma = vec4(energy*luminance(col.rgb), 0.0, 0.0, 1.0);",
+            "frag_luma = vec4(instanceEnergy()*luminance(col.rgb), 0.0, 0.0, 1.0);");
+    }
 
     mixin PoseTableBinding;
 

@@ -1,0 +1,120 @@
+/*
+ * Static meshes (e.g. spell effects) drawn with instancing: each instance has its model matrix (computed by the
+ * caller exactly as for a single draw) and optionally its own alpha, energy and information. The draw passes are
+ * InstancedGeometryBackend and InstancedShadelessBackend (dagon.graphics.materials.meshInstanced).
+ * OpenGL 3.3 core, using only features that are also in OpenGL ES 3.0 / WebGL 2.
+ */
+module dagon.graphics.meshInstances;
+
+import dlib.math.vector;
+import dlib.math.matrix;
+
+import derelict.opengl;
+
+import dagon.core.ownership;
+import dagon.graphics.mesh;
+
+// attribute locations of the instance values (0..3 are used by Mesh)
+enum MeshInstanceAttrib
+{
+    Row0 = 4,
+    Row1 = 5,
+    Row2 = 6,
+    Effects = 7,
+    Information = 8,
+}
+
+enum MeshInstanceFlags
+{
+    alpha = 1,       // use the alpha of the instance instead of the one of the material
+    energy = 2,      // use the energy of the instance instead of the one of the material
+    information = 4, // use the information of the instance instead of the one of the material
+}
+
+struct MeshInstance
+{
+    Vector4f[3] rows;              // first three rows of the model matrix
+    float alpha = 1.0f;
+    float energy = 1.0f;
+    float flags = 0.0f;            // MeshInstanceFlags
+    float unused = 0.0f;
+    Vector4f information;
+
+    this(Matrix4x4f model)
+    {
+        foreach (r; 0 .. 3)
+            rows[r] = Vector4f(model.arrayof[r], model.arrayof[4 + r], model.arrayof[8 + r], model.arrayof[12 + r]);
+    }
+}
+static assert(MeshInstance.sizeof == 80);
+
+class MeshInstanceBuffer: Owner
+{
+    GLuint vbo;
+    int capacity = 0;
+
+    static struct MeshVao { Mesh mesh; GLuint vao; }
+    MeshVao[] meshVaos;
+
+    this(Owner o)
+    {
+        super(o);
+        glGenBuffers(1, &vbo);
+    }
+
+    ~this()
+    {
+        foreach (ref m; meshVaos) glDeleteVertexArrays(1, &m.vao);
+        glDeleteBuffers(1, &vbo);
+    }
+
+    // a vertex array with the buffers of the mesh and the instance attributes
+    private GLuint vaoFor(Mesh mesh)
+    {
+        foreach (ref m; meshVaos) if (m.mesh is mesh) return m.vao;
+        GLuint vao;
+        glGenVertexArrays(1, &vao);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.eao);
+        glEnableVertexAttribArray(VertexAttrib.Vertices);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+        glVertexAttribPointer(VertexAttrib.Vertices, 3, GL_FLOAT, GL_FALSE, 0, null);
+        glEnableVertexAttribArray(VertexAttrib.Normals);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.nbo);
+        glVertexAttribPointer(VertexAttrib.Normals, 3, GL_FLOAT, GL_FALSE, 0, null);
+        glEnableVertexAttribArray(VertexAttrib.Texcoords);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.tbo);
+        glVertexAttribPointer(VertexAttrib.Texcoords, 2, GL_FLOAT, GL_FALSE, 0, null);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        static foreach (k, attrib; [MeshInstanceAttrib.Row0, MeshInstanceAttrib.Row1, MeshInstanceAttrib.Row2,
+                                    MeshInstanceAttrib.Effects, MeshInstanceAttrib.Information])
+        {
+            glEnableVertexAttribArray(attrib);
+            glVertexAttribPointer(attrib, 4, GL_FLOAT, GL_FALSE, MeshInstance.sizeof, cast(void*)(16 * k));
+            glVertexAttribDivisor(attrib, 1);
+        }
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        meshVaos ~= MeshVao(mesh, vao);
+        return vao;
+    }
+
+    // draw the instances with the mesh (the material is bound with an instanced backend)
+    void draw(Mesh mesh, MeshInstance[] instances)
+    {
+        if (!instances.length || !mesh.canRender) return;
+        auto count = cast(int)instances.length;
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        if (count > capacity)
+        {
+            capacity = count < 64 ? 64 : count + count / 2;
+            glBufferData(GL_ARRAY_BUFFER, capacity * MeshInstance.sizeof, null, GL_STREAM_DRAW);
+        }
+        else glBufferData(GL_ARRAY_BUFFER, capacity * MeshInstance.sizeof, null, GL_STREAM_DRAW); // (orphan)
+        glBufferSubData(GL_ARRAY_BUFFER, 0, count * MeshInstance.sizeof, instances.ptr);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindVertexArray(vaoFor(mesh));
+        glDrawElementsInstanced(GL_TRIANGLES, cast(GLsizei)mesh.indices.length * 3, GL_UNSIGNED_INT, null, count);
+        glBindVertexArray(0);
+    }
+}

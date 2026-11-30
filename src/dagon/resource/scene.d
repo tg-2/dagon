@@ -84,6 +84,8 @@ import dagon.graphics.particleBounce;
 import dagon.graphics.widgets;
 import dagon.graphics.materials.widget;
 import dagon.graphics.materials.boneInstanced;
+import dagon.graphics.materials.meshInstanced;
+import dagon.graphics.meshInstances;
 import dagon.graphics.framebuffer;
 import dagon.graphics.gbuffer;
 import dagon.graphics.deferred;
@@ -383,6 +385,9 @@ class Scene: BaseScene
     InstancedBoneBackend instancedBoneMaterialBackend;
     InstancedShadelessBoneBackend instancedShadelessBoneMaterialBackend;
     InstancedBoneShadowBackend instancedBoneShadowBackend;
+    InstancedGeometryBackend instancedGeometryBackend;
+    InstancedShadelessBackend instancedShadelessBackend;
+    MeshInstanceBuffer meshInstanceBuffer;
     ShadelessColorBackend shadelessColorMaterialBackend;
     ShadelessBoneBackend shadelessBoneMaterialBackend;
     ShadelessMorphBackend shadelessMorphMaterialBackend;
@@ -921,6 +926,9 @@ class Scene: BaseScene
         instancedBoneMaterialBackend = New!InstancedBoneBackend(assetManager);
         instancedShadelessBoneMaterialBackend = New!InstancedShadelessBoneBackend(assetManager);
         instancedBoneShadowBackend = New!InstancedBoneShadowBackend(assetManager);
+        instancedGeometryBackend = New!InstancedGeometryBackend(assetManager);
+        instancedShadelessBackend = New!InstancedShadelessBackend(assetManager);
+        meshInstanceBuffer = New!MeshInstanceBuffer(assetManager);
         shadelessColorMaterialBackend = New!ShadelessColorBackend(assetManager);
         shadelessBoneMaterialBackend = New!ShadelessBoneBackend(assetManager);
         shadelessMorphMaterialBackend = New!ShadelessMorphBackend(assetManager);

@@ -29,6 +29,8 @@ enum MeshInstanceFlags
     alpha = 1,       // use the alpha of the instance instead of the one of the material
     energy = 2,      // use the energy of the instance instead of the one of the material
     information = 4, // use the information of the instance instead of the one of the material
+    color = 8,       // the information of the instance is its color (rgb; the information comes from the material)
+    untextured = 16, // ignore the diffuse texture (as with a white texture)
 }
 
 struct MeshInstance
@@ -44,6 +46,13 @@ struct MeshInstance
     {
         foreach (r; 0 .. 3)
             rows[r] = Vector4f(model.arrayof[r], model.arrayof[4 + r], model.arrayof[8 + r], model.arrayof[12 + r]);
+    }
+
+    // (InstancedShadelessBackend) the color of the instance instead of the one of the material
+    void setColor(Vector4f color)
+    {
+        information = color;
+        flags = cast(float)((cast(int)flags & ~MeshInstanceFlags.information) | MeshInstanceFlags.color);
     }
 }
 static assert(MeshInstance.sizeof == 80);

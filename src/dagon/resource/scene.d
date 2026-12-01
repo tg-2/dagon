@@ -86,6 +86,7 @@ import dagon.graphics.materials.widget;
 import dagon.graphics.materials.boneInstanced;
 import dagon.graphics.materials.meshInstanced;
 import dagon.graphics.meshInstances;
+import dagon.graphics.quadInstances;
 import dagon.graphics.framebuffer;
 import dagon.graphics.gbuffer;
 import dagon.graphics.deferred;
@@ -388,6 +389,9 @@ class Scene: BaseScene
     InstancedGeometryBackend instancedGeometryBackend;
     InstancedShadelessBackend instancedShadelessBackend;
     MeshInstanceBuffer meshInstanceBuffer;
+    InstancedSoulBackend instancedSoulBackend;
+    InstancedMinimapBackend instancedMinimapBackend;
+    QuadInstanceBuffer quadInstanceBuffer;
     ShadelessColorBackend shadelessColorMaterialBackend;
     ShadelessBoneBackend shadelessBoneMaterialBackend;
     ShadelessMorphBackend shadelessMorphMaterialBackend;
@@ -929,6 +933,9 @@ class Scene: BaseScene
         instancedGeometryBackend = New!InstancedGeometryBackend(assetManager);
         instancedShadelessBackend = New!InstancedShadelessBackend(assetManager);
         meshInstanceBuffer = New!MeshInstanceBuffer(assetManager);
+        instancedSoulBackend = New!InstancedSoulBackend(assetManager);
+        instancedMinimapBackend = New!InstancedMinimapBackend(assetManager);
+        quadInstanceBuffer = New!QuadInstanceBuffer(assetManager);
         shadelessColorMaterialBackend = New!ShadelessColorBackend(assetManager);
         shadelessBoneMaterialBackend = New!ShadelessBoneBackend(assetManager);
         shadelessMorphMaterialBackend = New!ShadelessMorphBackend(assetManager);

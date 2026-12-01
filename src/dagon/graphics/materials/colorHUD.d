@@ -152,6 +152,8 @@ class ColorHUDMaterialBackend: GLSLMaterialBackend
             }else glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         }
         glUniform1i(diffuseTextureLoc, 0);
+        if (rc.premultipliedAlpha) // (the texture is composited with GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     }
 
     override void unbind(GenericMaterial mat, RenderingContext* rc)

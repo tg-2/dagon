@@ -96,6 +96,7 @@ final class FreeTypeFont: Font
 
     GLint glyphTextureLoc;
     GLint glyphColorLoc;
+    GLint gradientRowsLoc, gradientLoc, gradientTopLoc, gradientUnitLoc, gradientLineHeightLoc;
 
     string vsText =
     "
@@ -113,11 +114,14 @@ final class FreeTypeFont: Font
         layout (location = 1) in vec2 va_Texcoord;
 
         out vec2 texCoord;
+        out float hudY;
 
         void main()
         {
             texCoord = va_Texcoord * glyphTexcoordScale;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(glyphPosition + va_Vertex * glyphScale, 0.0, 1.0);
+            vec4 position = modelViewMatrix * vec4(glyphPosition + va_Vertex * glyphScale, 0.0, 1.0);
+            hudY = position.y;
+            gl_Position = projectionMatrix * position;
         }
     ";
 
@@ -129,13 +133,29 @@ final class FreeTypeFont: Font
         uniform sampler2D glyphTexture;
         uniform vec4 glyphColor;
 
+        // optional vertical color gradient: color of each pixel row of a line of the bitmap font (e.g. fn08),
+        // interpolated between the row centers; rows are measured from gradientTop in units of gradientUnit
+        uniform int gradientRows;
+        uniform vec3 gradient[16];
+        uniform float gradientTop;
+        uniform float gradientUnit;
+        uniform float gradientLineHeight;
+
         in vec2 texCoord;
+        in float hudY;
         out vec4 frag_color;
 
         void main()
         {
             vec4 t = texture(glyphTexture, texCoord);
             frag_color = vec4(t.rrr, t.g) * glyphColor;
+            if (gradientRows > 0)
+            {
+                float row = mod((hudY - gradientTop) / gradientUnit, gradientLineHeight) - 0.5;
+                int i0 = clamp(int(floor(row)), 0, gradientRows - 1);
+                int i1 = clamp(int(floor(row)) + 1, 0, gradientRows - 1);
+                frag_color.rgb *= mix(gradient[i0], gradient[i1], clamp(row - floor(row), 0.0, 1.0));
+            }
         }
     ";
 
@@ -268,6 +288,14 @@ final class FreeTypeFont: Font
         glyphTexcoordScaleLoc = glGetUniformLocation(shaderProgram, "glyphTexcoordScale");
         glyphTextureLoc = glGetUniformLocation(shaderProgram, "glyphTexture");
         glyphColorLoc = glGetUniformLocation(shaderProgram, "glyphColor");
+        gradientRowsLoc = glGetUniformLocation(shaderProgram, "gradientRows");
+        gradientLoc = glGetUniformLocation(shaderProgram, "gradient");
+        gradientTopLoc = glGetUniformLocation(shaderProgram, "gradientTop");
+        gradientUnitLoc = glGetUniformLocation(shaderProgram, "gradientUnit");
+        gradientLineHeightLoc = glGetUniformLocation(shaderProgram, "gradientLineHeight");
+        glUseProgram(shaderProgram);
+        glUniform1i(gradientRowsLoc, 0); // (no gradient)
+        glUseProgram(0);
 
         canRender = true;
     }
@@ -476,6 +504,18 @@ final class FreeTypeFont: Font
     }
     void setColor(Color4f color){
         glUniform4fv(glyphColorLoc, 1, color.arrayof.ptr);
+    }
+    // vertical color gradient (after bind): colors of the pixel rows of a line, starting at top (in units of unit)
+    void setGradient(Vector3f[] colors, float top, float unit, float lineHeight){
+        auto n = colors.length < 16 ? cast(int)colors.length : 16;
+        glUniform1i(gradientRowsLoc, n);
+        if (n) glUniform3fv(gradientLoc, n, colors[0].arrayof.ptr);
+        glUniform1f(gradientTopLoc, top);
+        glUniform1f(gradientUnitLoc, unit);
+        glUniform1f(gradientLineHeightLoc, lineHeight);
+    }
+    void disableGradient(){
+        glUniform1i(gradientRowsLoc, 0);
     }
 
     override void render(RenderingContext* rc, Color4f color, const(char)[] str)

@@ -85,6 +85,8 @@ struct RenderingContext
 
     bool shadowMode;
 
+    bool premultipliedAlpha; // drawing into a texture that is composited later (e.g. forms): accumulate premultiplied alpha
+
     void init(int width, int height, Environment env)
     {
         this.width=width;
@@ -114,6 +116,7 @@ struct RenderingContext
         ignoreTransparentEntities = false;
         ignoreOpaqueEntities = false;
         shadowMode = false;
+        premultipliedAlpha = false;
     }
 
     void initPerspective(int width, int height, float aspect, Environment env, float fov, float znear, float zfar)

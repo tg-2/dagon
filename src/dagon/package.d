@@ -92,6 +92,7 @@ public
     import dagon.graphics.widgets;
     import dagon.graphics.boneInstances;
     import dagon.graphics.meshInstances;
+    import dagon.graphics.quadInstances;
     import dagon.graphics.formTarget;
     import dagon.graphics.gbuffer;
     import dagon.graphics.deferred;

@@ -87,6 +87,7 @@ import dagon.graphics.materials.boneInstanced;
 import dagon.graphics.materials.meshInstanced;
 import dagon.graphics.meshInstances;
 import dagon.graphics.quadInstances;
+import dagon.graphics.materials.tornado;
 import dagon.graphics.framebuffer;
 import dagon.graphics.gbuffer;
 import dagon.graphics.deferred;
@@ -396,6 +397,7 @@ class Scene: BaseScene
     InstancedMorphBackend instancedMorphBackend;
     InstancedShadelessMorphBackend instancedShadelessMorphBackend;
     InstancedMorphShadowBackend instancedMorphShadowBackend;
+    TornadoBackend tornadoMaterialBackend;
     InstancedSoulBackend instancedSoulBackend;
     InstancedMinimapBackend instancedMinimapBackend;
     QuadInstanceBuffer quadInstanceBuffer;
@@ -947,6 +949,7 @@ class Scene: BaseScene
         instancedMorphBackend = New!InstancedMorphBackend(assetManager);
         instancedShadelessMorphBackend = New!InstancedShadelessMorphBackend(assetManager);
         instancedMorphShadowBackend = New!InstancedMorphShadowBackend(assetManager);
+        tornadoMaterialBackend = New!TornadoBackend(assetManager);
         instancedSoulBackend = New!InstancedSoulBackend(assetManager);
         instancedMinimapBackend = New!InstancedMinimapBackend(assetManager);
         quadInstanceBuffer = New!QuadInstanceBuffer(assetManager);

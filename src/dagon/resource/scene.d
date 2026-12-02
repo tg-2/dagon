@@ -389,6 +389,7 @@ class Scene: BaseScene
     InstancedGeometryBackend instancedGeometryBackend;
     InstancedShadelessBackend instancedShadelessBackend;
     MeshInstanceBuffer meshInstanceBuffer;
+    InstancedShadowBackend instancedShadowBackend;
     InstancedSoulBackend instancedSoulBackend;
     InstancedMinimapBackend instancedMinimapBackend;
     QuadInstanceBuffer quadInstanceBuffer;
@@ -933,6 +934,7 @@ class Scene: BaseScene
         instancedGeometryBackend = New!InstancedGeometryBackend(assetManager);
         instancedShadelessBackend = New!InstancedShadelessBackend(assetManager);
         meshInstanceBuffer = New!MeshInstanceBuffer(assetManager);
+        instancedShadowBackend = New!InstancedShadowBackend(assetManager);
         instancedSoulBackend = New!InstancedSoulBackend(assetManager);
         instancedMinimapBackend = New!InstancedMinimapBackend(assetManager);
         quadInstanceBuffer = New!QuadInstanceBuffer(assetManager);

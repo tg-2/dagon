@@ -68,6 +68,7 @@ class BoneInstanceBuffer: Owner
 
     static struct MeshVao { BoneMesh mesh; GLuint vao; }
     MeshVao[] meshVaos;
+    GLuint[BoneMesh] vaoByMesh;
 
     this(Owner o)
     {
@@ -98,7 +99,7 @@ class BoneInstanceBuffer: Owner
     // a vertex array with the buffers of the mesh and the instance attributes
     private GLuint vaoFor(BoneMesh mesh)
     {
-        foreach (ref m; meshVaos) if (m.mesh is mesh) return m.vao;
+        if (auto p = mesh in vaoByMesh) return *p; // (O(1) per draw)
         GLuint vao;
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
@@ -134,6 +135,7 @@ class BoneInstanceBuffer: Owner
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         meshVaos ~= MeshVao(mesh, vao);
+        vaoByMesh[mesh] = vao;
         return vao;
     }
 

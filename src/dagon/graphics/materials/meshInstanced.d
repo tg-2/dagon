@@ -63,8 +63,8 @@ private string replaceOnce(string shader, string from, string to)
     return shader[0 .. i] ~ to ~ shader[i + from.length .. $];
 }
 
-// information of the instance where it has one
-private string instanceInformationFragment(string shader)
+// information of the instance where it has one (instanceInformation, instanceHasInformation from the vertex shader)
+string instanceInformationFragment(string shader)
 {
     shader = replaceOnce(shader, "uniform vec4 information;",
         "uniform vec4 information;\nflat in vec4 instanceInformation;\nflat in float instanceHasInformation;");

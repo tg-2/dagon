@@ -5,6 +5,8 @@
  * The height is computed as in sacengine's SacMap.getGroundHeight: the triangle of the cell (holes from the edges),
  * plane through the map heights plus the terrain displacement texture at its corners. Widgets over holes are on a
  * falling land chunk (they fall with it) or hidden.
+ * Static objects (buildings) use the same placement with StaticInstanceBuffer: each instance keeps its height above the
+ * ground, so the instances only change when objects appear, disappear or change visibility, not when the terrain moves.
  * OpenGL 3.3 core, using only features that are also in OpenGL ES 3.0 / WebGL 2.
  */
 module dagon.graphics.widgets;
@@ -13,6 +15,9 @@ import std.stdio;
 import std.conv: to;
 
 import derelict.opengl;
+
+import dlib.math.vector;
+import dlib.math.quaternion;
 
 import dagon.core.ownership;
 import dagon.graphics.mesh;
@@ -99,6 +104,114 @@ class WidgetInstanceBuffer: Owner
     }
 }
 
+// A static object: position (x, y, height above the ground, or z when absolute = 1: not placed on the terrain),
+// rotation, scale (x) and information; attributes 5 to 8 of the draw passes, 4 is the computed position.
+struct StaticInstance
+{
+    Vector4f position;
+    Quaternionf rotation;
+    Vector4f scale;
+    Vector4f information;
+}
+static assert(StaticInstance.sizeof == 64);
+
+class StaticInstanceBuffer: Owner
+{
+    GLuint instanceVbo;
+    GLuint placementVbo;
+    GLuint computeVao;
+    int count = 0;
+    int capacity = 0;
+
+    static struct MeshVao { Mesh mesh; GLuint vao; }
+    MeshVao[] meshVaos;
+
+    this(Owner o)
+    {
+        super(o);
+        glGenBuffers(1, &instanceVbo);
+        glGenBuffers(1, &placementVbo);
+        glGenVertexArrays(1, &computeVao);
+        glBindVertexArray(computeVao);
+        glBindBuffer(GL_ARRAY_BUFFER, instanceVbo);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, StaticInstance.sizeof, null); // (the placement reads x, y)
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
+
+    ~this()
+    {
+        foreach (ref m; meshVaos) glDeleteVertexArrays(1, &m.vao);
+        glDeleteVertexArrays(1, &computeVao);
+        glDeleteBuffers(1, &placementVbo);
+        glDeleteBuffers(1, &instanceVbo);
+    }
+
+    // replace the instances (only needed when they change)
+    void set(StaticInstance[] instances)
+    {
+        count = cast(int)instances.length;
+        if (count > capacity)
+        {
+            capacity = count < 16 ? 16 : count + count / 2;
+            glBindBuffer(GL_ARRAY_BUFFER, instanceVbo);
+            glBufferData(GL_ARRAY_BUFFER, capacity * StaticInstance.sizeof, null, GL_STATIC_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, placementVbo);
+            glBufferData(GL_ARRAY_BUFFER, capacity * 4 * float.sizeof, null, GL_DYNAMIC_COPY);
+        }
+        if (count)
+        {
+            glBindBuffer(GL_ARRAY_BUFFER, instanceVbo);
+            glBufferSubData(GL_ARRAY_BUFFER, 0, count * StaticInstance.sizeof, instances.ptr);
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
+
+    // a vertex array with the buffers of the mesh and the instance attributes
+    private GLuint vaoFor(Mesh mesh)
+    {
+        foreach (ref m; meshVaos) if (m.mesh is mesh) return m.vao;
+        GLuint vao;
+        glGenVertexArrays(1, &vao);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.eao);
+        glEnableVertexAttribArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, null);
+        glEnableVertexAttribArray(1);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.nbo);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 0, null);
+        glEnableVertexAttribArray(2);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.tbo);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, null);
+        glEnableVertexAttribArray(4);
+        glBindBuffer(GL_ARRAY_BUFFER, placementVbo);
+        glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, 0, null);
+        glVertexAttribDivisor(4, 1);
+        glBindBuffer(GL_ARRAY_BUFFER, instanceVbo);
+        foreach (k; 0 .. 4)
+        {
+            glEnableVertexAttribArray(5 + k);
+            glVertexAttribPointer(5 + k, 4, GL_FLOAT, GL_FALSE, StaticInstance.sizeof, cast(void*)(16 * k));
+            glVertexAttribDivisor(5 + k, 1);
+        }
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        meshVaos ~= MeshVao(mesh, vao);
+        return vao;
+    }
+
+    // draw all instances with the mesh (the material is bound)
+    void draw(Mesh mesh)
+    {
+        if (!count || !mesh.canRender) return;
+        glBindVertexArray(vaoFor(mesh));
+        glDrawElementsInstanced(GL_TRIANGLES, cast(GLsizei)mesh.indices.length * 3, GL_UNSIGNED_INT, null, count);
+        glBindVertexArray(0);
+    }
+}
+
 class WidgetPlacementProgram: Owner
 {
     enum tableWidth = to!string(particleTableWidth);
@@ -109,7 +222,7 @@ class WidgetPlacementProgram: Owner
         precision highp int;
         precision highp sampler2D;
 
-        layout (location = 0) in vec4 ia_Widget; // x, y, rotation, 0
+        layout (location = 0) in vec4 ia_Widget; // x, y, ... (widgets: rotation, 0; static objects: height, absolute)
 
         uniform sampler2D map;          // entry j*mapColumns+i: height (x) and edge (y) of vertex (i,j), as now
         uniform int mapColumns;
@@ -312,7 +425,18 @@ class WidgetPlacementProgram: Owner
     void run(WidgetInstanceBuffer buffer, ParticleTable map, int mapColumns, int mapRows, int mapN, int mapM,
              GLuint displacementTexture, ParticleTable chunks, int numChunks)
     {
-        if (!buffer.count) return;
+        run(buffer.computeVao, buffer.placementVbo, buffer.count, map, mapColumns, mapRows, mapN, mapM, displacementTexture, chunks, numChunks);
+    }
+    // the same for static objects (the ground under them; their height above it is added when drawing)
+    void run(StaticInstanceBuffer buffer, ParticleTable map, int mapColumns, int mapRows, int mapN, int mapM,
+             GLuint displacementTexture, ParticleTable chunks, int numChunks)
+    {
+        run(buffer.computeVao, buffer.placementVbo, buffer.count, map, mapColumns, mapRows, mapN, mapM, displacementTexture, chunks, numChunks);
+    }
+    private void run(GLuint computeVao, GLuint placementVbo, int count, ParticleTable map, int mapColumns, int mapRows,
+                     int mapN, int mapM, GLuint displacementTexture, ParticleTable chunks, int numChunks)
+    {
+        if (!count) return;
         glUseProgram(shaderProgram);
         map.bind(mapUnit); glUniform1i(mapLoc, mapUnit);
         glUniform1i(mapColumnsLoc, mapColumns);
@@ -326,10 +450,10 @@ class WidgetPlacementProgram: Owner
         glUniform1i(numChunksLoc, numChunks);
 
         glEnable(GL_RASTERIZER_DISCARD);
-        glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, buffer.placementVbo);
-        glBindVertexArray(buffer.computeVao);
+        glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, placementVbo);
+        glBindVertexArray(computeVao);
         glBeginTransformFeedback(GL_POINTS);
-        glDrawArrays(GL_POINTS, 0, buffer.count);
+        glDrawArrays(GL_POINTS, 0, count);
         glEndTransformFeedback();
         glBindVertexArray(0);
         glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);

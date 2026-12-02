@@ -1,7 +1,7 @@
 /*
  * Backends for static meshes drawn with instancing (see dagon.graphics.meshInstances): the vertex shaders transform
- * by the model matrix of each instance; the fragment shaders are the ones of GeometryPassBackend and
- * ShadelessBackend, with alpha, energy and information of the instance where it has them.
+ * by the model matrix of each instance; the fragment shaders are the ones of GeometryPassBackend, ShadelessBackend
+ * and ShadowBackend, with alpha, energy and information of the instance where it has them.
  * OpenGL 3.3 core, using only features that are also in OpenGL ES 3.0 / WebGL 2.
  */
 module dagon.graphics.materials.meshInstanced;
@@ -16,6 +16,7 @@ import dagon.graphics.material;
 import dagon.graphics.materials.generic;
 import dagon.graphics.gbuffer: GeometryPassBackend;
 import dagon.graphics.materials.shadeless: ShadelessBackend;
+import dagon.graphics.shadow: ShadowBackend;
 
 enum meshInstanceGLSL = "
         layout (location = 4) in vec4 ia_Row0;         // model matrix, first three rows
@@ -165,6 +166,37 @@ class InstancedShadelessBackend: ShadelessBackend
         return replaceOnce(shader, "frag_luma = vec4(energy*luminance(col.rgb), 0.0, 0.0, 1.0);",
             "frag_luma = vec4(instanceEnergy()*luminance(col.rgb), 0.0, 0.0, 1.0);");
     }
+
+    mixin ViewMatrixBinding;
+
+    this(Owner o)
+    {
+        super(o);
+        viewMatrixLoc = glGetUniformLocation(shaderProgram, "viewMatrix");
+    }
+}
+
+// the shadow pass: only the depth, with the alpha test of ShadowBackend (diffuse texture of the material)
+class InstancedShadowBackend: ShadowBackend
+{
+    private string instancedVsText =
+    "
+        #version 330 core
+        precision highp float;
+
+        layout (location = 0) in vec3 va_Vertex;
+        layout (location = 2) in vec2 va_Texcoord;
+" ~ meshInstanceGLSL ~ "
+        out vec2 texCoord;
+
+        void main()
+        {
+            texCoord = va_Texcoord;
+            gl_Position = projectionMatrix * viewMatrix * instanceModel(vec4(va_Vertex, 1.0));
+        }
+    ";
+
+    override string vertexShaderSrc() { return instancedVsText; }
 
     mixin ViewMatrixBinding;
 

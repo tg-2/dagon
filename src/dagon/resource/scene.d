@@ -393,6 +393,9 @@ class Scene: BaseScene
     InstancedShadelessBackend instancedShadelessBackend;
     MeshInstanceBuffer meshInstanceBuffer;
     InstancedShadowBackend instancedShadowBackend;
+    InstancedMorphBackend instancedMorphBackend;
+    InstancedShadelessMorphBackend instancedShadelessMorphBackend;
+    InstancedMorphShadowBackend instancedMorphShadowBackend;
     InstancedSoulBackend instancedSoulBackend;
     InstancedMinimapBackend instancedMinimapBackend;
     QuadInstanceBuffer quadInstanceBuffer;
@@ -941,6 +944,9 @@ class Scene: BaseScene
         instancedShadelessBackend = New!InstancedShadelessBackend(assetManager);
         meshInstanceBuffer = New!MeshInstanceBuffer(assetManager);
         instancedShadowBackend = New!InstancedShadowBackend(assetManager);
+        instancedMorphBackend = New!InstancedMorphBackend(assetManager);
+        instancedShadelessMorphBackend = New!InstancedShadelessMorphBackend(assetManager);
+        instancedMorphShadowBackend = New!InstancedMorphShadowBackend(assetManager);
         instancedSoulBackend = New!InstancedSoulBackend(assetManager);
         instancedMinimapBackend = New!InstancedMinimapBackend(assetManager);
         quadInstanceBuffer = New!QuadInstanceBuffer(assetManager);

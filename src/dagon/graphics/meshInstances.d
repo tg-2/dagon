@@ -24,6 +24,15 @@ enum MeshInstanceAttrib
     Information = 8,
 }
 
+// morph targets (second mesh) of InstancedMorphBackend / InstancedShadelessMorphBackend (3 to 5 are taken by the
+// instance attributes)
+enum MorphInstanceAttrib
+{
+    Vertices2 = 9,
+    Normals2 = 10,
+    Texcoords2 = 11,
+}
+
 enum MeshInstanceFlags
 {
     alpha = 1,       // use the alpha of the instance instead of the one of the material
@@ -39,7 +48,7 @@ struct MeshInstance
     float alpha = 1.0f;
     float energy = 1.0f;
     float flags = 0.0f;            // MeshInstanceFlags
-    float unused = 0.0f;
+    float morphProgress = 0.0f;    // (morph backends) 0: first mesh, 1: second mesh
     Vector4f information;
 
     this(Matrix4x4f model)
@@ -64,6 +73,8 @@ class MeshInstanceBuffer: Owner
 
     static struct MeshVao { Mesh mesh; GLuint vao; }
     MeshVao[] meshVaos;
+    static struct MorphVao { Mesh mesh1, mesh2; GLuint vao; }
+    MorphVao[] morphVaos;
 
     this(Owner o)
     {
@@ -74,6 +85,7 @@ class MeshInstanceBuffer: Owner
     ~this()
     {
         foreach (ref m; meshVaos) glDeleteVertexArrays(1, &m.vao);
+        foreach (ref m; morphVaos) glDeleteVertexArrays(1, &m.vao);
         glDeleteBuffers(1, &vbo);
     }
 
@@ -81,6 +93,35 @@ class MeshInstanceBuffer: Owner
     private GLuint vaoFor(Mesh mesh)
     {
         foreach (ref m; meshVaos) if (m.mesh is mesh) return m.vao;
+        auto vao = makeVao(mesh);
+        glBindVertexArray(0);
+        meshVaos ~= MeshVao(mesh, vao);
+        return vao;
+    }
+
+    // the same with the buffers of the morph target (mesh2, same triangles as mesh1)
+    private GLuint vaoFor(Mesh mesh1, Mesh mesh2)
+    {
+        foreach (ref m; morphVaos) if (m.mesh1 is mesh1 && m.mesh2 is mesh2) return m.vao;
+        auto vao = makeVao(mesh1);
+        glEnableVertexAttribArray(MorphInstanceAttrib.Vertices2);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh2.vbo);
+        glVertexAttribPointer(MorphInstanceAttrib.Vertices2, 3, GL_FLOAT, GL_FALSE, 0, null);
+        glEnableVertexAttribArray(MorphInstanceAttrib.Normals2);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh2.nbo);
+        glVertexAttribPointer(MorphInstanceAttrib.Normals2, 3, GL_FLOAT, GL_FALSE, 0, null);
+        glEnableVertexAttribArray(MorphInstanceAttrib.Texcoords2);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh2.tbo);
+        glVertexAttribPointer(MorphInstanceAttrib.Texcoords2, 2, GL_FLOAT, GL_FALSE, 0, null);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        morphVaos ~= MorphVao(mesh1, mesh2, vao);
+        return vao;
+    }
+
+    // (leaves the vertex array bound)
+    private GLuint makeVao(Mesh mesh)
+    {
         GLuint vao;
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
@@ -102,9 +143,7 @@ class MeshInstanceBuffer: Owner
             glVertexAttribPointer(attrib, 4, GL_FLOAT, GL_FALSE, MeshInstance.sizeof, cast(void*)(16 * k));
             glVertexAttribDivisor(attrib, 1);
         }
-        glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
-        meshVaos ~= MeshVao(mesh, vao);
         return vao;
     }
 
@@ -112,6 +151,24 @@ class MeshInstanceBuffer: Owner
     void draw(Mesh mesh, MeshInstance[] instances)
     {
         if (!instances.length || !mesh.canRender) return;
+        upload(instances);
+        glBindVertexArray(vaoFor(mesh));
+        glDrawElementsInstanced(GL_TRIANGLES, cast(GLsizei)mesh.indices.length * 3, GL_UNSIGNED_INT, null, cast(int)instances.length);
+        glBindVertexArray(0);
+    }
+
+    // draw the instances morphing mesh1 into mesh2 (as mesh1.morph(mesh2), with an instanced morph backend)
+    void drawMorph(Mesh mesh1, Mesh mesh2, MeshInstance[] instances)
+    {
+        if (!instances.length || !mesh1.canRender || !mesh2.canRender) return;
+        upload(instances);
+        glBindVertexArray(vaoFor(mesh1, mesh2));
+        glDrawElementsInstanced(GL_TRIANGLES, cast(GLsizei)mesh1.indices.length * 3, GL_UNSIGNED_INT, null, cast(int)instances.length);
+        glBindVertexArray(0);
+    }
+
+    private void upload(MeshInstance[] instances)
+    {
         auto count = cast(int)instances.length;
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
         if (count > capacity)
@@ -122,8 +179,5 @@ class MeshInstanceBuffer: Owner
         else glBufferData(GL_ARRAY_BUFFER, capacity * MeshInstance.sizeof, null, GL_STREAM_DRAW); // (orphan)
         glBufferSubData(GL_ARRAY_BUFFER, 0, count * MeshInstance.sizeof, instances.ptr);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
-        glBindVertexArray(vaoFor(mesh));
-        glDrawElementsInstanced(GL_TRIANGLES, cast(GLsizei)mesh.indices.length * 3, GL_UNSIGNED_INT, null, count);
-        glBindVertexArray(0);
     }
 }

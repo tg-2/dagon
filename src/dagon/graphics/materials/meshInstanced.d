@@ -207,6 +207,119 @@ class InstancedShadowBackend: ShadowBackend
     }
 }
 
+// Morphing (as Mesh.morph with MorphBackend / ShadelessMorphBackend, whose fragment shaders are the ones of
+// GeometryPassBackend / ShadelessBackend): the second mesh at MorphInstanceAttrib, the progress per instance.
+enum morphInstanceGLSL = "
+        layout (location = 9) in vec3 va_Vertex2;
+        layout (location = 10) in vec3 va_Normal2;
+        layout (location = 11) in vec2 va_Texcoord2;
+
+        float morphProgress() { return ia_Effects.w; }
+";
+
+class InstancedMorphBackend: InstancedGeometryBackend
+{
+    private string morphVsText =
+    "
+        #version 330 core
+        precision highp float;
+
+        layout (location = 0) in vec3 va_Vertex;
+        layout (location = 1) in vec3 va_Normal;
+        layout (location = 2) in vec2 va_Texcoord;
+" ~ meshInstanceGLSL ~ morphInstanceGLSL ~ "
+        out vec2 texCoord;
+        out vec3 eyePosition;
+        out vec3 eyeNormal;
+
+        out vec4 blurPosition;
+        out vec4 prevPosition;
+
+        flat out vec4 instanceInformation;
+        flat out float instanceHasInformation;
+
+        void main()
+        {
+            float p = morphProgress();
+            texCoord = (1.0 - p) * va_Texcoord + p * va_Texcoord2;
+            instanceInformation = ia_Information;
+            instanceHasInformation = instanceFlag(4) ? 1.0 : 0.0;
+            vec3 normal = normalize((1.0 - p) * va_Normal + p * va_Normal2);
+            eyeNormal = (viewMatrix * instanceModel(vec4(normal, 0.0))).xyz; // (as normalMatrix = modelView)
+            vec4 pos = viewMatrix * instanceModel(vec4((1.0 - p) * va_Vertex + p * va_Vertex2, 1.0));
+            eyePosition = pos.xyz;
+            gl_Position = projectionMatrix * pos;
+            blurPosition = gl_Position;
+            prevPosition = gl_Position; // no velocity for motion blur (as with identity blur matrices)
+        }
+    ";
+
+    override string vertexShaderSrc() { return morphVsText; }
+
+    this(Owner o)
+    {
+        super(o);
+    }
+}
+
+class InstancedShadelessMorphBackend: InstancedShadelessBackend
+{
+    private string morphVsText =
+    "
+        #version 330 core
+        precision highp float;
+
+        layout (location = 0) in vec3 va_Vertex;
+        layout (location = 2) in vec2 va_Texcoord;
+" ~ meshInstanceGLSL ~ morphInstanceGLSL ~ "
+        out vec2 texCoord;
+" ~ shadelessInstanceOutputsGLSL ~ "
+        void main()
+        {
+            float p = morphProgress();
+            texCoord = (1.0 - p) * va_Texcoord + p * va_Texcoord2;
+            setShadelessInstanceOutputs();
+            gl_Position = projectionMatrix * viewMatrix * instanceModel(vec4((1.0 - p) * va_Vertex + p * va_Vertex2, 1.0));
+        }
+    ";
+
+    override string vertexShaderSrc() { return morphVsText; }
+
+    this(Owner o)
+    {
+        super(o);
+    }
+}
+
+// the shadow pass of morphing meshes (depth only, alpha test of ShadowBackend)
+class InstancedMorphShadowBackend: InstancedShadowBackend
+{
+    private string morphVsText =
+    "
+        #version 330 core
+        precision highp float;
+
+        layout (location = 0) in vec3 va_Vertex;
+        layout (location = 2) in vec2 va_Texcoord;
+" ~ meshInstanceGLSL ~ morphInstanceGLSL ~ "
+        out vec2 texCoord;
+
+        void main()
+        {
+            float p = morphProgress();
+            texCoord = (1.0 - p) * va_Texcoord + p * va_Texcoord2;
+            gl_Position = projectionMatrix * viewMatrix * instanceModel(vec4((1.0 - p) * va_Vertex + p * va_Vertex2, 1.0));
+        }
+    ";
+
+    override string vertexShaderSrc() { return morphVsText; }
+
+    this(Owner o)
+    {
+        super(o);
+    }
+}
+
 /*
  * Souls (SacSoul): a grid mesh whose vertices are (column/columns, row/rows, 0), waved in the vertex shader as in the
  * original FLAG::Draw (before: a mesh per soul, computed on the CPU each frame) and drawn as a sprite. Instance values

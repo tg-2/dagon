@@ -73,8 +73,16 @@ class MeshInstanceBuffer: Owner
 
     static struct MeshVao { Mesh mesh; GLuint vao; }
     MeshVao[] meshVaos;
+    GLuint[Mesh] vaoByMesh;
     static struct MorphVao { Mesh mesh1, mesh2; GLuint vao; }
     MorphVao[] morphVaos;
+    static struct MorphKey
+    {
+        Mesh mesh1, mesh2;
+        size_t toHash() const nothrow @trusted { return cast(size_t)cast(void*)mesh1 * 31 + cast(size_t)cast(void*)mesh2; }
+        bool opEquals(ref const MorphKey other) const nothrow @trusted { return mesh1 is other.mesh1 && mesh2 is other.mesh2; }
+    }
+    GLuint[MorphKey] vaoByMeshes;
 
     this(Owner o)
     {
@@ -92,17 +100,18 @@ class MeshInstanceBuffer: Owner
     // a vertex array with the buffers of the mesh and the instance attributes
     private GLuint vaoFor(Mesh mesh)
     {
-        foreach (ref m; meshVaos) if (m.mesh is mesh) return m.vao;
+        if (auto p = mesh in vaoByMesh) return *p; // (O(1) per draw)
         auto vao = makeVao(mesh);
         glBindVertexArray(0);
         meshVaos ~= MeshVao(mesh, vao);
+        vaoByMesh[mesh] = vao;
         return vao;
     }
 
     // the same with the buffers of the morph target (mesh2, same triangles as mesh1)
     private GLuint vaoFor(Mesh mesh1, Mesh mesh2)
     {
-        foreach (ref m; morphVaos) if (m.mesh1 is mesh1 && m.mesh2 is mesh2) return m.vao;
+        if (auto p = MorphKey(mesh1, mesh2) in vaoByMeshes) return *p; // (O(1) per draw)
         auto vao = makeVao(mesh1);
         glEnableVertexAttribArray(MorphInstanceAttrib.Vertices2);
         glBindBuffer(GL_ARRAY_BUFFER, mesh2.vbo);
@@ -116,6 +125,7 @@ class MeshInstanceBuffer: Owner
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         morphVaos ~= MorphVao(mesh1, mesh2, vao);
+        vaoByMeshes[MorphKey(mesh1, mesh2)] = vao;
         return vao;
     }
 

@@ -34,6 +34,7 @@ class WidgetInstanceBuffer: Owner
 
     static struct MeshVao { Mesh mesh; GLuint vao; }
     MeshVao[] meshVaos;
+    GLuint[Mesh] vaoByMesh;
 
     this(Owner o, float[] instances)
     {
@@ -66,7 +67,7 @@ class WidgetInstanceBuffer: Owner
     // a vertex array with the buffers of the mesh and the instance attributes
     private GLuint vaoFor(Mesh mesh)
     {
-        foreach (ref m; meshVaos) if (m.mesh is mesh) return m.vao;
+        if (auto p = mesh in vaoByMesh) return *p; // (O(1) per draw)
         GLuint vao;
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
@@ -91,6 +92,7 @@ class WidgetInstanceBuffer: Owner
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         meshVaos ~= MeshVao(mesh, vao);
+        vaoByMesh[mesh] = vao;
         return vao;
     }
 
@@ -125,6 +127,7 @@ class StaticInstanceBuffer: Owner
 
     static struct MeshVao { Mesh mesh; GLuint vao; }
     MeshVao[] meshVaos;
+    GLuint[Mesh] vaoByMesh;
 
     this(Owner o)
     {
@@ -171,7 +174,7 @@ class StaticInstanceBuffer: Owner
     // a vertex array with the buffers of the mesh and the instance attributes
     private GLuint vaoFor(Mesh mesh)
     {
-        foreach (ref m; meshVaos) if (m.mesh is mesh) return m.vao;
+        if (auto p = mesh in vaoByMesh) return *p; // (O(1) per draw)
         GLuint vao;
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
@@ -199,6 +202,7 @@ class StaticInstanceBuffer: Owner
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         meshVaos ~= MeshVao(mesh, vao);
+        vaoByMesh[mesh] = vao;
         return vao;
     }
 

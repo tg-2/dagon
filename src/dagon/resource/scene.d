@@ -83,6 +83,7 @@ import dagon.graphics.materials.particleInstanced;
 import dagon.graphics.particleBounce;
 import dagon.graphics.widgets;
 import dagon.graphics.materials.widget;
+import dagon.graphics.materials.soulWind;
 import dagon.graphics.materials.boneInstanced;
 import dagon.graphics.materials.meshInstanced;
 import dagon.graphics.meshInstances;
@@ -386,6 +387,7 @@ class Scene: BaseScene
     StaticShadowBackend staticShadowBackend;
     StaticShadelessBackend staticShadelessBackend;
     WidgetShadelessBackend widgetShadelessBackend;
+    SoulWindBackend soulWindMaterialBackend;
     WidgetPlacementProgram widgetPlacementProgram;
     InstancedBoneBackend instancedBoneMaterialBackend;
     InstancedShadelessBoneBackend instancedShadelessBoneMaterialBackend;
@@ -938,6 +940,7 @@ class Scene: BaseScene
         staticShadowBackend = New!StaticShadowBackend(assetManager);
         staticShadelessBackend = New!StaticShadelessBackend(assetManager);
         widgetShadelessBackend = New!WidgetShadelessBackend(assetManager);
+        soulWindMaterialBackend = New!SoulWindBackend(assetManager);
         widgetPlacementProgram = New!WidgetPlacementProgram(assetManager);
         instancedBoneMaterialBackend = New!InstancedBoneBackend(assetManager);
         instancedShadelessBoneMaterialBackend = New!InstancedShadelessBoneBackend(assetManager);

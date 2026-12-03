@@ -104,6 +104,7 @@ public
     import dagon.graphics.materials.shadeless;
     import dagon.graphics.materials.particleInstanced;
     import dagon.graphics.materials.widget;
+    import dagon.graphics.materials.soulWind;
     import dagon.graphics.materials.boneInstanced;
     import dagon.graphics.materials.meshInstanced;
     import dagon.graphics.materials.shadelessBone;

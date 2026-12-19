@@ -11,6 +11,8 @@
 module dagon.graphics.materials.widget;
 
 import derelict.opengl;
+import dagon.graphics.light : LightManager, frustumIntersectsSphere;
+import std.string : replace;
 
 import dagon.core.ownership;
 import dagon.graphics.rc;
@@ -47,6 +49,31 @@ class WidgetBackend: GeometryPassBackend
         layout (location = 1) in vec3 va_Normal;
         layout (location = 2) in vec2 va_Texcoord;
 " ~ widgetPlacementGLSL ~ "
+        // WIDGET::DrawWidgetList samples LightPoint at the placement.
+        // One tint for all faces, including both sides of crossed foliage.
+        uniform vec3 widgetBase;
+        uniform int widgetCount;
+        uniform vec4 widgetLights[8];
+        flat out vec3 widgetTint;
+
+        vec3 sampleWidget(vec3 root)
+        {
+            vec3 tint = widgetBase;
+            for (int i=0; i<widgetCount; ++i) {
+                vec4 posOuter = widgetLights[2*i];
+                vec4 powerInner = widgetLights[2*i+1];
+                vec3 delta = root - posOuter.xyz;
+                float d2 = dot(delta,delta);
+                if (d2 > posOuter.w) continue;
+                // LightPoint (18011bc4) uses the fraction beyond the
+                // inner squared range. Inside the core it adds full RGB.
+                float amount = d2 < powerInner.w ? 1.0 :
+                    (d2-powerInner.w)/max(posOuter.w-powerInner.w,0.0001);
+                tint += powerInner.rgb*amount;
+            }
+            return roundEven(clamp(tint,0.0,1.0)*255.0)/255.0;
+        }
+
         out vec2 texCoord;
         out vec3 eyePosition;
         out vec3 eyeNormal;
@@ -64,6 +91,7 @@ class WidgetBackend: GeometryPassBackend
                 blurPosition = prevPosition = gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
                 return;
             }
+            widgetTint = sampleWidget(ia_Placement.xyz);
             vec3 world = ia_Placement.xyz + widgetRotate(va_Vertex);
             eyeNormal = (viewMatrix * vec4(widgetRotate(va_Normal), 0.0)).xyz;
             vec4 pos = viewMatrix * vec4(world, 1.0);
@@ -76,12 +104,75 @@ class WidgetBackend: GeometryPassBackend
 
     override string vertexShaderSrc() { return widgetVsText; }
 
+    override string fragmentShaderSrc()
+    {
+        // Preserve the winter mod's coating insertion point and the normal
+        // geometry alpha test. Position.w tags opaque widgets for both passes.
+        return super.fragmentShaderSrc()
+            .replace("uniform vec4 information;", "uniform vec4 information; flat in vec3 widgetTint;")
+            .replace("frag_color = vec4(diffuseColor.rgb, geomMask);", "frag_color = vec4(diffuseColor.rgb * widgetTint, geomMask);")
+            .replace("frag_position = vec4(eyePosition, geomMask);", "frag_position = vec4(eyePosition, 2.0);");
+    }
+
+    private GLint baseLoc, countLoc, pointsLoc;
+    private ulong lastFrame = ulong.max;
+
+    // Called with this program bound. Uniforms persist across mesh groups.
+    final void setWidgetLighting(RenderingContext* rc, LightManager manager, ulong frame)
+    {
+        if (lastFrame == frame || !rc.environment) return;
+        lastFrame = frame;
+        auto env = rc.environment;
+        float direct = env.sunEnergy * (0.7071f / 3.14159265f);
+        glUniform3f(baseLoc,env.ambientConstant.r + direct*env.sunColor.r,
+                            env.ambientConstant.g + direct*env.sunColor.g,
+                            env.ambientConstant.b + direct*env.sunColor.b);
+        float[32] points = 0;
+        float[4] scores = 0;
+        int count = 0;
+        if (manager) foreach (light; manager.lightSources.data) {
+            // Standard Dagon lights (including lightning) remain in the
+            // additive pass. Rank four visible classic lights per view.
+            if (!(light.energy > 0) || light.innerRange < 0 ||
+                !(light.radius > light.innerRange)) continue;
+            if (!frustumIntersectsSphere(rc.frustum,light.position,light.radius)) continue;
+            auto delta = light.position - rc.cameraPosition;
+            float outer = light.radius*light.radius;
+            float ratio = (delta.x*delta.x+delta.y*delta.y+delta.z*delta.z)/(25.0f*outer);
+            if (ratio >= 2.0f) continue;
+            float score = light.energy*(1.0f-0.5f*ratio);
+            int slot = count;
+            if (count < 4) ++count;
+            else {
+                slot = 0;
+                foreach (j;1..4) if (scores[j]<scores[slot]) slot=j;
+                if (score <= scores[slot]) continue;
+            }
+            scores[slot] = score;
+            float power = light.energy*(ratio > 1.0f ? 2.0f-ratio : 1.0f);
+            int n = slot*8;
+            points[n] = light.position.x;
+            points[n+1] = light.position.y;
+            points[n+2] = light.position.z;
+            points[n+3] = outer;
+            points[n+4] = light.color.x*power;
+            points[n+5] = light.color.y*power;
+            points[n+6] = light.color.z*power;
+            points[n+7] = light.innerRange*light.innerRange;
+        }
+        glUniform1i(countLoc,count);
+        if (count) glUniform4fv(pointsLoc,2*count,points.ptr);
+    }
+
     GLint viewMatrixLoc;
 
     this(Owner o)
     {
         super(o);
         viewMatrixLoc = glGetUniformLocation(shaderProgram, "viewMatrix");
+        baseLoc = glGetUniformLocation(shaderProgram, "widgetBase");
+        countLoc = glGetUniformLocation(shaderProgram, "widgetCount");
+        pointsLoc = glGetUniformLocation(shaderProgram, "widgetLights[0]");
     }
 
     override void bind(GenericMaterial mat, RenderingContext* rc)

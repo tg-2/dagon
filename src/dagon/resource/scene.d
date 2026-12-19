@@ -367,6 +367,8 @@ class Scene: BaseScene
     Environment environment;
 
     LightManager lightManager;
+    // Opt in only for custom renderers that sample the legacy cluster textures.
+    bool useLegacyLightClusters = false;
     CascadedShadowMap shadowMap;
     ParticleSystem particleSystem;
 
@@ -1088,7 +1090,7 @@ class Scene: BaseScene
         }
 
         shadowMap.update(&rc3d, dt);
-        lightManager.update(&rc3d);
+        if (useLegacyLightClusters) lightManager.update(&rc3d);
     }
 
     void onLogicsUpdate(Duration dt)

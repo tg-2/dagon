@@ -96,6 +96,7 @@ class LightSource
 {
     Vector3f position;
     Vector3f color;
+    float innerRange = -1.0f; // negative selects the standard Dagon falloff
     float radius; // max light attenuation radius
     float areaRadius; // light's own radius
     float energy;

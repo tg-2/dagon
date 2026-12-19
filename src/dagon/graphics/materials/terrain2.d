@@ -99,10 +99,10 @@ class TerrainBackend2: GLSLMaterialBackend
     string fsText =
     "
         #version 330 core
-        #extension GL_OES_standard_derivatives : enable
         precision highp float;
 
         uniform int layer;
+        uniform bool enableHdr;
 
         uniform sampler2D diffuseTexture;
         uniform sampler2D detailTexture;
@@ -161,51 +161,59 @@ class TerrainBackend2: GLSLMaterialBackend
         {
             vec3 E = normalize(-eyePosition);
             vec3 N = normalize(eyeNormal);
-            mat3 TBN = cotangentFrame(N, eyePosition, texCoord);
-            vec3 tE = normalize(E * TBN);
-
             vec2 posScreen = (blurPosition.xy / blurPosition.w) * 0.5 + 0.5;
             vec2 prevPosScreen = (prevPosition.xy / prevPosition.w) * 0.5 + 0.5;
             vec2 screenVelocity = posScreen - prevPosScreen;
 
-            // Parallax mapping
-            const float heightFactor = 4.0f;
-            float detail = max(0.0,1.0-detailFactor*dot(eyePosition,eyePosition));
-            float height = heightFactor*(1.0f-texture(detailTexture, texCoord).x*detail);
-            height = height * parallaxScale + parallaxBias;
-            vec2 shiftedTexCoord = texCoord;// + (height * tE.xy);
-            /*float height = 0.0;
-            vec2 shiftedTexCoord = texCoord;
-            if (parallaxMethod == 1)
-                shiftedTexCoord = parallaxMapping(tE, texCoord, height);
-
-            // Normal mapping
-            vec3 tN = normalize(texture(normalTexture, shiftedTexCoord).rgb * 2.0 - 1.0);
-            tN.y = -tN.y;
-            N = normalize(TBN * tN);*/
-
-            // Bump mapping
-            const vec2 size = vec2(2.0,0.0);
-            const ivec3 off = ivec3(-1,0,1);
-            float s11 = height;
-            float s01 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.xy).x*detail);
-            float s21 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.zy).x*detail);
-            float s10 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.yx).x*detail);
-            float s12 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.yz).x*detail);
-            vec3 va = normalize(vec3(size.xy,s21-s01));
-            vec3 vb = normalize(vec3(size.yx,s12-s10));
-            vec4 bump = vec4( cross(va,vb),s11);
-
-            //N = normalize(TBN*bump.xyz);
-            N = normalize(TBN*bump.xyz);
-            // Textures
-            vec4 diffuseColor = texture(diffuseTexture, shiftedTexCoord);
-            vec4 detailColor = texture(detailTexture, shiftedTexCoord);
-            vec4 detailAverage = textureLod(detailTexture, shiftedTexCoord, 8.0f);
-            vec4 colorColor = texture(colorTexture, coord);
-            vec4 totalColor = 0.5*diffuseColor*(1.0+detailColor)*colorColor;
-            vec4 rms = texture(rmsTexture, shiftedTexCoord);
-            vec3 emission = texture(emissionTexture, shiftedTexCoord).rgb * emissionEnergy;
+            vec4 diffuseColor;
+            vec4 colorColor;
+            vec4 totalColor;
+            vec4 rms;
+            vec3 emission;
+            if (enableHdr)
+            {
+                // Previous HDR/PBR terrain path, including its bump detail and emission.
+                mat3 TBN = cotangentFrame(N, eyePosition, texCoord);
+                vec3 tE = normalize(E * TBN);
+                const float heightFactor = 4.0f;
+                float detail = max(0.0,1.0-detailFactor*dot(eyePosition,eyePosition));
+                float height = heightFactor*(1.0f-texture(detailTexture, texCoord).x*detail);
+                height = height * parallaxScale + parallaxBias;
+                vec2 shiftedTexCoord = texCoord;
+                const vec2 size = vec2(2.0,0.0);
+                const ivec3 off = ivec3(-1,0,1);
+                float s11 = height;
+                float s01 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.xy).x*detail);
+                float s21 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.zy).x*detail);
+                float s10 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.yx).x*detail);
+                float s12 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.yz).x*detail);
+                vec3 va = normalize(vec3(size.xy,s21-s01));
+                vec3 vb = normalize(vec3(size.yx,s12-s10));
+                vec4 bump = vec4(cross(va,vb),s11);
+                N = normalize(TBN*bump.xyz);
+                diffuseColor = texture(diffuseTexture, shiftedTexCoord);
+                vec4 detailColor = texture(detailTexture, shiftedTexCoord);
+                colorColor = texture(colorTexture, coord);
+                totalColor = 0.5*diffuseColor*(1.0+detailColor)*colorColor;
+                rms = texture(rmsTexture, shiftedTexCoord);
+                emission = texture(emissionTexture, shiftedTexCoord).rgb * emissionEnergy;
+            }
+            else
+            {
+                // Keep the geometric normal. A DTxx grayscale tile is detail,
+                // not a four-unit displacement or a source of self-illumination.
+                diffuseColor = texture(diffuseTexture, texCoord);
+                float detail = texture(detailTexture, texCoord).r;
+                float mean = textureLod(detailTexture, texCoord, 8.0).r;
+                float weight = clamp(1.0-detailFactor*dot(eyePosition,eyePosition), 0.0, 1.0);
+                float gain = (1.0+detail)/(1.0+mean);
+                totalColor = diffuseColor * mix(1.0, gain, weight);
+                rms = texture(rmsTexture, texCoord);
+                // WinterTerrainBackend uses colorColor to shade the snow and
+                // writes lantern glow to emission. Keep the two signals separate.
+                colorColor = textureLod(colorTexture,coord+vec2(0.5/256.0),0.0);
+                emission = vec3(0.0);
+            }
 
             float geomMask = float(layer > 0);
 
@@ -223,6 +231,8 @@ class TerrainBackend2: GLSLMaterialBackend
     override string fragmentShaderSrc() {return fsText;}
 
     GLint layerLoc;
+    GLint enableHdrLoc;
+    bool enableHdr = false;
 
     GLint modelViewMatrixLoc;
     GLint projectionMatrixLoc;
@@ -497,6 +507,7 @@ class TerrainBackend2: GLSLMaterialBackend
         super(o);
 
         layerLoc = glGetUniformLocation(shaderProgram, "layer");
+        enableHdrLoc = glGetUniformLocation(shaderProgram, "enableHdr");
 
         modelViewMatrixLoc = glGetUniformLocation(shaderProgram, "modelViewMatrix");
         projectionMatrixLoc = glGetUniformLocation(shaderProgram, "projectionMatrix");
@@ -712,6 +723,7 @@ class TerrainBackend2: GLSLMaterialBackend
         glUseProgram(shaderProgram);
 
         glUniform1i(layerLoc, rc.layer);
+        glUniform1i(enableHdrLoc, enableHdr);
 
         glUniform1f(blurMaskLoc, rc.blurMask);
 

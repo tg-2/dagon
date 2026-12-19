@@ -126,7 +126,13 @@ class DeferredEnvironmentPass: Owner
 
         uniform bool enableSSAO;
         uniform bool enableNttLighting;
+        uniform bool enableHdr;
         uniform sampler2D nttInformationBuffer;
+        uniform sampler2D landFloor;
+        uniform sampler2D landTint;
+        uniform vec3 landSpecular;
+        uniform float landGloss;
+        uniform float landShadow;
 
         in vec2 texCoord;
 
@@ -415,27 +421,61 @@ class DeferredEnvironmentPass: Owner
             radiance += ambient;
 
             // Emission
-            radiance += texture(emissionBuffer, texCoord).rgb;
+            vec3 emitted = texture(emissionBuffer, texCoord).rgb;
+            radiance += emitted;
 
             // Occlusion
             radiance *= occlusion;
 
-            // Optional model-only fill: use the existing object-picking classification.
-            // Fetch an exact texel so entity IDs never interpolate across silhouettes.
-            if (enableNttLighting)
+            // LAND::GenerateLightMap in display space. Keep the base texture
+            // separate so a dark patch can still receive a local light.
+            ivec2 landSize = textureSize(nttInformationBuffer, 0);
+            ivec2 landPixel = clamp(ivec2(texCoord * vec2(landSize)),ivec2(0),landSize-1);
+            vec3 info = texelFetch(nttInformationBuffer,landPixel,0).xyz;
+            // Widgets let mouse picks pass through to the terrain or entity
+            // behind them. The position buffer identifies the visible surface.
+            if (texelFetch(positionBuffer,landPixel,0).w == 2.0)
             {
-                ivec2 infoSize = textureSize(nttInformationBuffer, 0);
-                ivec2 pixel = clamp(ivec2(texCoord * vec2(infoSize)), ivec2(0), infoSize - ivec2(1));
-                if (texelFetch(nttInformationBuffer, pixel, 0).x == 2.0)
-                {
-                    // Independent, unshadowed character key light.
-                    const vec3 keyColor = vec3(1.0, 0.85, 0.65);
-                    const float keyStrength = 1.35;
-                    const float ambientStrength = 0.10;
-                    vec3 keyDirection = normalize(vec3(-0.4, 0.6, 1.0));
-                    float diffuse = max(dot(normalize(N), keyDirection), 0.0);
-                    radiance = albedo * (vec3(ambientStrength)+ keyColor * keyStrength * diffuse);
-                }
+                // The widget texture already contains the packed LightPoint
+                // tint. Invert the default ACES curve before fog and post-FX
+                // so that it survives the normal display transform.
+                // Empirical dark-tone correction from the Charnel spike
+                // reference. Preserve black, white and highlight contrast.
+                vec3 rgb = clamp(col.rgb,0.0,1.0);
+                vec3 target = rgb * (1.0 + 0.73*(1.0-rgb)*(1.0-rgb));
+                vec3 y = toLinear(target);
+                vec3 a = 2.51 - 2.43*y;
+                vec3 b = 0.03 - 0.59*y;
+                vec3 base = (sqrt(b*b + 0.56*a*y)-b)/(0.6*a);
+                radiance = base + emitted;
+            }
+            else if (!enableHdr && info.x == 1.0)
+            {
+                vec3 tint = textureLod(landTint,info.yz + vec2(0.5/256.0),0.0).rgb;
+                vec3 minimumLight = textureLod(landFloor,info.yz + vec2(0.5/256.0),0.0).rgb;
+                float visibility = mix(1.0,clamp(s[0],0.0,1.0),clamp(landShadow,0.0,1.0));
+                float diffuseTerm = max(dot(worldN,worldSun),0.0) * visibility;
+                float cutoff = cos((1.0-clamp(landGloss,0.0,1.0))*1.570795);
+                float reflected = 2.0*dot(worldN,worldSun)*worldN.z-worldSun.z;
+                float gloss = clamp((reflected-cutoff)/max(1.0-cutoff,0.00001),0.0,1.0);
+                vec3 lighting = (ambientConstant + sunColor*(sunEnergy/PI)*diffuseTerm)*tint;
+                lighting += landSpecular * (gloss*gloss*gloss*visibility);
+                lighting = clamp(max(minimumLight,lighting),0.0,1.0);
+                // Quantize only illumination, as in the original RGB555 light map.
+                lighting = floor(lighting*255.0/8.0)/31.0;
+                // Albedo is already linear. Apply the illumination factor once,
+                // using the same space as the additive local-light pass.
+                radiance = albedo * lighting + emitted;
+            }
+            else if (enableNttLighting && info.x == 2.0)
+            {
+                // Independent, unshadowed character key light.
+                const vec3 keyColor = vec3(1.0, 0.85, 0.65);
+                const float keyStrength = 1.35;
+                const float ambientStrength = 0.10;
+                vec3 keyDirection = normalize(vec3(-0.4, 0.6, 1.0));
+                float diffuse = max(dot(normalize(N), keyDirection), 0.0);
+                radiance = albedo * (vec3(ambientStrength)+ keyColor * keyStrength * diffuse);
             }
 
             // Fog
@@ -487,8 +527,16 @@ class DeferredEnvironmentPass: Owner
 
     GLint enableSSAOLoc;
     GLint enableNttLightingLoc;
+    GLint enableHdrLoc;
     GLint nttInformationBufferLoc;
+    GLuint landFloorTexture = 0;
+    GLuint landTintTexture = 0;
+    Vector3f landSpecular = Vector3f(0,0,0);
+    float landGloss = 0;
+    float landShadow = 0;
+    GLint landTintLoc, landFloorLoc, landSpecularLoc, landGlossLoc, landShadowLoc;
     bool enableNttLighting = false;
+    bool enableHdr = false;
 
     GBuffer gbuffer;
     CascadedShadowMap shadowMap;
@@ -621,7 +669,13 @@ class DeferredEnvironmentPass: Owner
 
         enableSSAOLoc = glGetUniformLocation(envPassShaderProgram, "enableSSAO");
         enableNttLightingLoc = glGetUniformLocation(envPassShaderProgram, "enableNttLighting");
+        enableHdrLoc = glGetUniformLocation(envPassShaderProgram, "enableHdr");
         nttInformationBufferLoc = glGetUniformLocation(envPassShaderProgram, "nttInformationBuffer");
+        landTintLoc = glGetUniformLocation(envPassShaderProgram, "landTint");
+        landFloorLoc = glGetUniformLocation(envPassShaderProgram, "landFloor");
+        landSpecularLoc = glGetUniformLocation(envPassShaderProgram, "landSpecular");
+        landGlossLoc = glGetUniformLocation(envPassShaderProgram, "landGloss");
+        landShadowLoc = glGetUniformLocation(envPassShaderProgram, "landShadow");
 
         camProjectionMatrixLoc = glGetUniformLocation(envPassShaderProgram, "camProjectionMatrix");
         camViewMatrixLoc = glGetUniformLocation(envPassShaderProgram, "camViewMatrix");
@@ -769,12 +823,19 @@ class DeferredEnvironmentPass: Owner
 
         glUniform1i(enableSSAOLoc, enableSSAO);
         glUniform1i(enableNttLightingLoc, enableNttLighting);
+        glUniform1i(enableHdrLoc, enableHdr);
         glUniform1i(nttInformationBufferLoc, 6);
-        if (enableNttLighting)
-        {
-            glActiveTexture(GL_TEXTURE6);
-            glBindTexture(GL_TEXTURE_2D, gbuffer.informationTexture);
-        }
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, gbuffer.informationTexture);
+        glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_2D,landFloorTexture);
+        glUniform1i(landFloorLoc,8);
+        glActiveTexture(GL_TEXTURE9);
+        glBindTexture(GL_TEXTURE_2D,landTintTexture);
+        glUniform1i(landTintLoc,9);
+        glUniform3fv(landSpecularLoc,1,landSpecular.arrayof.ptr);
+        glUniform1f(landGlossLoc,landGloss);
+        glUniform1f(landShadowLoc,landShadow);
 
         glActiveTexture(GL_TEXTURE0);
 
@@ -804,13 +865,13 @@ class DeferredEnvironmentPass: Owner
         glActiveTexture(GL_TEXTURE5);
         glBindTexture(GL_TEXTURE_2D, 0);
 
-        if (enableNttLighting)
-        {
-            glActiveTexture(GL_TEXTURE6);
-            glBindTexture(GL_TEXTURE_2D, 0);
-        }
-
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE9);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE7);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 
         glActiveTexture(GL_TEXTURE0);
@@ -839,16 +900,41 @@ class DeferredLightPass: Owner
         #version 330 core
         precision highp float;
 
-        uniform mat4 modelViewMatrix;
         uniform mat4 projectionMatrix;
-
-        uniform vec2 viewSize;
-
-        layout (location = 0) in vec3 va_Vertex;
+        // Three vec4s per light, 72 instances per batch.
+        uniform vec4 lightData[216];
+        flat out vec4 sphere;
+        flat out vec4 tintEnergy;
+        flat out vec2 ranges;
+        layout (location = 0) in vec2 va_Vertex;
 
         void main()
         {
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(va_Vertex, 1.0);
+            int first = gl_InstanceID * 3;
+            sphere = lightData[first];
+            tintEnergy = lightData[first+1];
+            ranges = lightData[first+2].xy;
+            vec3 lightPosition = sphere.xyz;
+            float lightRadius = sphere.w;
+            // Bound the light in screen space with its eye-space enclosing box.
+            // If it crosses the eye plane, projected corner bounds are invalid.
+            vec2 lo = vec2(1.0), hi = vec2(-1.0);
+            for (int i = 0; i < 8; ++i)
+            {
+                vec3 corner = vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+                vec3 eye = lightPosition + lightRadius * (2.0 * corner - 1.0);
+                vec4 clip = projectionMatrix * vec4(eye, 1.0);
+                if (clip.w <= 0.00001)
+                {
+                    lo = vec2(-1.0);
+                    hi = vec2(1.0);
+                    break;
+                }
+                lo = min(lo, clip.xy / clip.w);
+                hi = max(hi, clip.xy / clip.w);
+            }
+            vec2 pos = mix(lo, hi, va_Vertex);
+            gl_Position = vec4(clamp(pos, -1.0, 1.0), 0.0, 1.0);
         }
     ";
 
@@ -866,11 +952,9 @@ class DeferredLightPass: Owner
 
         uniform vec2 viewSize;
 
-        uniform vec3 lightPosition;
-        uniform float lightRadius;
-        uniform float lightAreaRadius;
-        uniform vec3 lightColor;
-        uniform float lightEnergy;
+        flat in vec4 sphere;
+        flat in vec4 tintEnergy;
+        flat in vec2 ranges;
 
         layout(location = 0) out vec4 frag_color;
         layout(location = 1) out vec4 frag_luminance;
@@ -931,7 +1015,20 @@ class DeferredLightPass: Owner
 
         void main()
         {
+            vec3 lightPosition = sphere.xyz;
+            float lightRadius = sphere.w;
+            vec3 lightColor = tintEnergy.rgb;
+            float lightEnergy = tintEnergy.w;
+            float innerRange = ranges.x;
+            float lightAreaRadius = ranges.y;
             vec2 texCoord = gl_FragCoord.xy / viewSize;
+            vec4 surface = texelFetch(positionBuffer, ivec2(gl_FragCoord.xy), 0);
+            if (surface.w == 2.0 && innerRange >= 0.0) discard;
+            vec3 eyePos = surface.xyz;
+            vec3 positionToLightSource = lightPosition - eyePos;
+            float d2 = dot(positionToLightSource,positionToLightSource);
+            float outer2 = lightRadius*lightRadius;
+            if (d2 >= outer2) discard;
 
             vec4 col = texture(colorBuffer, texCoord);
 
@@ -940,11 +1037,20 @@ class DeferredLightPass: Owner
 
             vec3 albedo = toLinear(col.rgb);
 
+            if (innerRange >= 0.0)
+            {
+                // LIGHT3D::SetRanges and LightPoint operate on squared distance.
+                float factor = clamp((outer2-d2)/max(outer2-innerRange*innerRange,0.0001),0.0,1.0);
+                vec3 local = albedo * lightColor * (factor * lightEnergy);
+                frag_color = vec4(local,1.0);
+                frag_luminance = vec4(luminance(local),0.0,0.0,1.0);
+                return;
+            }
             vec4 rms = texture(rmsBuffer, texCoord);
             float roughness = rms.r;
             float metallic = rms.g;
 
-            vec3 eyePos = texture(positionBuffer, texCoord).xyz;
+
             vec3 N = normalize(texture(normalBuffer, texCoord).xyz);
             vec3 E = normalize(-eyePos);
             vec3 R = reflect(E, N);
@@ -952,7 +1058,6 @@ class DeferredLightPass: Owner
             vec3 f0 = vec3(0.04);
             f0 = mix(f0, albedo, metallic);
 
-            vec3 positionToLightSource = lightPosition - eyePos;
             float distanceToLight = length(positionToLightSource);
             float attenuation = pow(clamp(1.0 - (distanceToLight / lightRadius), 0.0, 1.0), 2.0) * lightEnergy;
 
@@ -984,7 +1089,6 @@ class DeferredLightPass: Owner
         }
     ";
 
-    GLint modelViewMatrixLoc;
     GLint projectionMatrixLoc;
 
     GLint colorBufferLoc;
@@ -994,15 +1098,18 @@ class DeferredLightPass: Owner
 
     GLint viewportSizeLoc;
 
-    GLint lightPositionLoc;
-    GLint lightRadiusLoc;
-    GLint lightAreaRadiusLoc;
-    GLint lightColorLoc;
-    GLint lightEnergyLoc;
+    GLint lightDataLoc;
+    private enum int batchSize = 72;
+    private float[batchSize * 12] batch;
+
+    private void drawBatch(int count)
+    {
+        glUniform4fv(lightDataLoc, count * 3, batch.ptr);
+        glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, null, count);
+    }
 
     GBuffer gbuffer;
     LightManager lightManager;
-    ShapeSphere lightVolume;
 
     this(GBuffer gbuffer, LightManager lightManager, Owner o)
     {
@@ -1010,7 +1117,6 @@ class DeferredLightPass: Owner
 
         this.gbuffer = gbuffer;
         this.lightManager = lightManager;
-        this.lightVolume = New!ShapeSphere(1.0f, 8, 4, false, this);
 
         vertices[0] = Vector2f(0, 0);
         vertices[1] = Vector2f(0, 1);
@@ -1095,7 +1201,6 @@ class DeferredLightPass: Owner
         glAttachShader(lightPassShaderProgram, lightPassShaderFrag);
         glLinkProgram(lightPassShaderProgram);
 
-        modelViewMatrixLoc = glGetUniformLocation(lightPassShaderProgram, "modelViewMatrix");
         projectionMatrixLoc = glGetUniformLocation(lightPassShaderProgram, "projectionMatrix");
 
         viewportSizeLoc = glGetUniformLocation(lightPassShaderProgram, "viewSize");
@@ -1105,11 +1210,7 @@ class DeferredLightPass: Owner
         positionBufferLoc = glGetUniformLocation(lightPassShaderProgram, "positionBuffer");
         normalBufferLoc = glGetUniformLocation(lightPassShaderProgram, "normalBuffer");
 
-        lightPositionLoc = glGetUniformLocation(lightPassShaderProgram, "lightPosition");
-        lightRadiusLoc = glGetUniformLocation(lightPassShaderProgram, "lightRadius");
-        lightEnergyLoc = glGetUniformLocation(lightPassShaderProgram, "lightEnergy");
-        lightAreaRadiusLoc = glGetUniformLocation(lightPassShaderProgram, "lightAreaRadius");
-        lightColorLoc = glGetUniformLocation(lightPassShaderProgram, "lightColor");
+        lightDataLoc = glGetUniformLocation(lightPassShaderProgram, "lightData[0]");
     }
 
     ~this()
@@ -1156,8 +1257,8 @@ class DeferredLightPass: Owner
         glDisable(GL_DEPTH_TEST);
         glDepthMask(GL_FALSE);
 
-        glEnable(GL_CULL_FACE);
-        glCullFace(GL_FRONT);
+        glDisable(GL_CULL_FACE);
+        glBindVertexArray(vao);
 
         glEnablei(GL_BLEND, 0);
         glEnablei(GL_BLEND, 1);
@@ -1166,24 +1267,32 @@ class DeferredLightPass: Owner
             glBlendFunci(1, GL_ONE, GL_ONE);
         }else glBlendFunc(GL_ONE, GL_ONE);
 
+        // Preserve the original accumulation order, including mod lights.
+        int count = 0;
         foreach(light; lightManager.lightSources.data)
         {
-            Matrix4x4f modelViewMatrix =
-                rc3d.viewMatrix *
-                translationMatrix(light.position) *
-                scaleMatrix(Vector3f(light.radius, light.radius, light.radius));
-            glUniformMatrix4fv(modelViewMatrixLoc, 1, 0, modelViewMatrix.arrayof.ptr);
-
-            Vector3f lightPositionEye = light.position * rc3d.viewMatrix;
-
-            glUniform3fv(lightPositionLoc, 1, lightPositionEye.arrayof.ptr);
-            glUniform1f(lightRadiusLoc, light.radius);
-            glUniform1f(lightAreaRadiusLoc, light.areaRadius);
-            glUniform3fv(lightColorLoc, 1, light.color.arrayof.ptr);
-            glUniform1f(lightEnergyLoc, light.energy);
-
-            lightVolume.render(rc3d);
+            if (!(light.energy > 0) || !(light.radius > 0)) continue;
+            Vector3f eye = light.position * rc3d.viewMatrix;
+            int k = count * 12;
+            batch[k] = eye.x;
+            batch[k+1] = eye.y;
+            batch[k+2] = eye.z;
+            batch[k+3] = light.radius;
+            batch[k+4] = light.color.x;
+            batch[k+5] = light.color.y;
+            batch[k+6] = light.color.z;
+            batch[k+7] = light.energy;
+            batch[k+8] = light.innerRange;
+            batch[k+9] = light.areaRadius;
+            batch[k+10] = batch[k+11] = 0;
+            if (++count == batchSize)
+            {
+                drawBatch(count);
+                count = 0;
+            }
         }
+        if (count > 0) drawBatch(count);
+        glBindVertexArray(0);
 
         glDisablei(GL_BLEND, 0);
         glDisablei(GL_BLEND, 1);

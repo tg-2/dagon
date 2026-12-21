@@ -68,7 +68,7 @@ class WidgetBackend: GeometryPassBackend
                 // LightPoint (18011bc4) uses the fraction beyond the
                 // inner squared range. Inside the core it adds full RGB.
                 float amount = d2 < powerInner.w ? 1.0 :
-                    (d2-powerInner.w)/max(posOuter.w-powerInner.w,0.0001);
+                    1.0-(d2-powerInner.w)/max(posOuter.w-powerInner.w,0.0001);
                 tint += powerInner.rgb*amount;
             }
             return roundEven(clamp(tint,0.0,1.0)*255.0)/255.0;

@@ -42,6 +42,7 @@ enum VertexAttrib
     Normals = 1,
     Texcoords = 2,
     Coords = 3,
+    Layers = 4, // optional (texture arrays, see TerrainBackend2): tile, scar slot (-1: none), detail (-1: none)
 }
 
 class TerrainMesh: Owner, Drawable
@@ -54,6 +55,7 @@ class TerrainMesh: Owner, Drawable
     Vector3f[] normals;
     Vector2f[] texcoords;
     Vector2f[] coords;
+    Vector3f[] layers; // optional, one per vertex (VertexAttrib.Layers)
     uint[3][] indices;
 
     GLuint vao = 0;
@@ -61,6 +63,7 @@ class TerrainMesh: Owner, Drawable
     GLuint nbo = 0;
     GLuint tbo = 0;
     GLuint cbo = 0;
+    GLuint lbo = 0;
     GLuint eao = 0;
 
     this(Owner o)
@@ -74,6 +77,7 @@ class TerrainMesh: Owner, Drawable
         if (normals.length) Delete(normals);
         if (texcoords.length) Delete(texcoords);
         if (coords.length) Delete(coords);
+        if (layers.length) Delete(layers);
         if (indices.length) Delete(indices);
 
         if (canRender)
@@ -83,6 +87,7 @@ class TerrainMesh: Owner, Drawable
             glDeleteBuffers(1, &nbo);
             glDeleteBuffers(1, &tbo);
             glDeleteBuffers(1, &cbo);
+            if (lbo) glDeleteBuffers(1, &lbo);
             glDeleteBuffers(1, &eao);
         }
     }
@@ -135,6 +140,13 @@ class TerrainMesh: Owner, Drawable
         glBindBuffer(GL_ARRAY_BUFFER, cbo);
         glBufferData(GL_ARRAY_BUFFER, coords.length * float.sizeof * 2, coords.ptr, GL_STATIC_DRAW);
 
+        if (layers.length)
+        {
+            glGenBuffers(1, &lbo);
+            glBindBuffer(GL_ARRAY_BUFFER, lbo);
+            glBufferData(GL_ARRAY_BUFFER, layers.length * float.sizeof * 3, layers.ptr, GL_DYNAMIC_DRAW);
+        }
+
         glGenBuffers(1, &eao);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, eao);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.length * uint.sizeof * 3, indices.ptr, GL_STATIC_DRAW);
@@ -158,6 +170,13 @@ class TerrainMesh: Owner, Drawable
         glEnableVertexAttribArray(VertexAttrib.Coords);
         glBindBuffer(GL_ARRAY_BUFFER, cbo);
         glVertexAttribPointer(VertexAttrib.Coords, 2, GL_FLOAT, GL_FALSE, 0, null);
+
+        if (lbo)
+        {
+            glEnableVertexAttribArray(VertexAttrib.Layers);
+            glBindBuffer(GL_ARRAY_BUFFER, lbo);
+            glVertexAttribPointer(VertexAttrib.Layers, 3, GL_FLOAT, GL_FALSE, 0, null);
+        }
 
         glBindVertexArray(0);
 

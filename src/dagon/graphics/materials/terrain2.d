@@ -69,9 +69,13 @@ class TerrainBackend2: GLSLMaterialBackend
         layout (location = 1) in vec3 va_Normal;
         layout (location = 2) in vec2 va_Texcoord;
         layout (location = 3) in vec2 va_Coord;
+        layout (location = 4) in vec3 va_Layers; // texture arrays: tile, scar slot (-1: none), detail (-1: none)
 
         out vec2 texCoord;
         out vec2 coord;
+        flat out int terrainTile;
+        flat out int terrainScar;
+        flat out int terrainDetail;
         out vec3 eyePosition;
         out vec3 eyeNormal;
 
@@ -82,6 +86,9 @@ class TerrainBackend2: GLSLMaterialBackend
         {
             texCoord = va_Texcoord;
             coord = va_Coord;
+            terrainTile = int(floor(va_Layers.x + 0.5));
+            terrainScar = int(floor(va_Layers.y + 0.5));
+            terrainDetail = int(floor(va_Layers.z + 0.5));
             eyeNormal = (normalMatrix * vec4(va_Normal, 0.0)).xyz;
             float displacement = texture(displacementTexture,coord).r;
             vec4 pos = modelViewMatrix * vec4(va_Vertex+vec3(0.0f,0.0f,displacement), 1.0);
@@ -123,6 +130,22 @@ class TerrainBackend2: GLSLMaterialBackend
         in vec2 coord;
         in vec3 eyePosition;
         in vec3 eyeNormal;
+
+        // Texture arrays (one draw call for the whole terrain): the textures of the cell come from the layers of its
+        // vertices instead of diffuseTexture, detailTexture and emissionTexture (the emission is the diffuse texture).
+        // Missing detail: as the default detail texture (black, alpha 1).
+        uniform bool textureArrays;
+        uniform highp sampler2DArray tileArray;
+        uniform highp sampler2DArray scarArray;
+        uniform highp sampler2DArray detailArray;
+        flat in int terrainTile;
+        flat in int terrainScar;
+        flat in int terrainDetail;
+        #define TERRAIN_DIFFUSE(uv) (textureArrays ? (terrainScar >= 0 ? texture(scarArray, vec3(uv, float(terrainScar))) : texture(tileArray, vec3(uv, float(terrainTile)))) : texture(diffuseTexture, uv))
+        #define TERRAIN_EMISSION(uv) (textureArrays ? TERRAIN_DIFFUSE(uv) : texture(emissionTexture, uv))
+        #define TERRAIN_DETAIL(uv) (textureArrays ? (terrainDetail >= 0 ? texture(detailArray, vec3(uv, float(terrainDetail))) : vec4(0.0, 0.0, 0.0, 1.0)) : texture(detailTexture, uv))
+        #define TERRAIN_DETAIL_LOD(uv, lod) (textureArrays ? (terrainDetail >= 0 ? textureLod(detailArray, vec3(uv, float(terrainDetail)), lod) : vec4(0.0, 0.0, 0.0, 1.0)) : textureLod(detailTexture, uv, lod))
+        #define TERRAIN_DETAIL_OFFSET(uv, o) (textureArrays ? (terrainDetail >= 0 ? textureOffset(detailArray, vec3(uv, float(terrainDetail)), o) : vec4(0.0, 0.0, 0.0, 1.0)) : textureOffset(detailTexture, uv, o))
 
         in vec4 blurPosition;
         in vec4 prevPosition;
@@ -177,34 +200,34 @@ class TerrainBackend2: GLSLMaterialBackend
                 vec3 tE = normalize(E * TBN);
                 const float heightFactor = 4.0f;
                 float detail = max(0.0,1.0-detailFactor*dot(eyePosition,eyePosition));
-                float height = heightFactor*(1.0f-texture(detailTexture, texCoord).x*detail);
+                float height = heightFactor*(1.0f-TERRAIN_DETAIL(texCoord).x*detail);
                 height = height * parallaxScale + parallaxBias;
                 vec2 shiftedTexCoord = texCoord;
                 const vec2 size = vec2(2.0,0.0);
                 const ivec3 off = ivec3(-1,0,1);
                 float s11 = height;
-                float s01 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.xy).x*detail);
-                float s21 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.zy).x*detail);
-                float s10 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.yx).x*detail);
-                float s12 = heightFactor*(1.0f-textureOffset(detailTexture, texCoord, off.yz).x*detail);
+                float s01 = heightFactor*(1.0f-TERRAIN_DETAIL_OFFSET(texCoord, off.xy).x*detail);
+                float s21 = heightFactor*(1.0f-TERRAIN_DETAIL_OFFSET(texCoord, off.zy).x*detail);
+                float s10 = heightFactor*(1.0f-TERRAIN_DETAIL_OFFSET(texCoord, off.yx).x*detail);
+                float s12 = heightFactor*(1.0f-TERRAIN_DETAIL_OFFSET(texCoord, off.yz).x*detail);
                 vec3 va = normalize(vec3(size.xy,s21-s01));
                 vec3 vb = normalize(vec3(size.yx,s12-s10));
                 vec4 bump = vec4(cross(va,vb),s11);
                 N = normalize(TBN*bump.xyz);
-                diffuseColor = texture(diffuseTexture, shiftedTexCoord);
-                vec4 detailColor = texture(detailTexture, shiftedTexCoord);
+                diffuseColor = TERRAIN_DIFFUSE(shiftedTexCoord);
+                vec4 detailColor = TERRAIN_DETAIL(shiftedTexCoord);
                 colorColor = texture(colorTexture, coord);
                 totalColor = 0.5*diffuseColor*(1.0+detailColor)*colorColor;
                 rms = texture(rmsTexture, shiftedTexCoord);
-                emission = texture(emissionTexture, shiftedTexCoord).rgb * emissionEnergy;
+                emission = TERRAIN_EMISSION(shiftedTexCoord).rgb * emissionEnergy;
             }
             else
             {
                 // Keep the geometric normal. A DTxx grayscale tile is detail,
                 // not a four-unit displacement or a source of self-illumination.
-                diffuseColor = texture(diffuseTexture, texCoord);
-                float detail = texture(detailTexture, texCoord).r;
-                float mean = textureLod(detailTexture, texCoord, 8.0).r;
+                diffuseColor = TERRAIN_DIFFUSE(texCoord);
+                float detail = TERRAIN_DETAIL(texCoord).r;
+                float mean = TERRAIN_DETAIL_LOD(texCoord, 8.0).r;
                 float weight = clamp(1.0-detailFactor*dot(eyePosition,eyePosition), 0.0, 1.0);
                 float gain = (1.0+detail)/(1.0+mean);
                 totalColor = diffuseColor * mix(1.0, gain, weight);
@@ -255,6 +278,9 @@ class TerrainBackend2: GLSLMaterialBackend
     GLint parallaxBiasLoc;
 
     GLint blurMaskLoc;
+
+    GLint textureArraysLoc, tileArrayLoc, scarArrayLoc, detailArrayLoc;
+    enum tileArrayUnit = 10, scarArrayUnit = 11, detailArrayUnit = 12; // (texture units of the arrays)
 
     GLint displacementTextureLoc;
 
@@ -530,6 +556,10 @@ class TerrainBackend2: GLSLMaterialBackend
         parallaxBiasLoc = glGetUniformLocation(shaderProgram, "parallaxBias");
 
         blurMaskLoc = glGetUniformLocation(shaderProgram, "blurMask");
+        textureArraysLoc = glGetUniformLocation(shaderProgram, "textureArrays");
+        tileArrayLoc = glGetUniformLocation(shaderProgram, "tileArray");
+        scarArrayLoc = glGetUniformLocation(shaderProgram, "scarArray");
+        detailArrayLoc = glGetUniformLocation(shaderProgram, "detailArray");
 
         displacementTextureLoc = glGetUniformLocation(shaderProgram, "displacementTexture");
 
@@ -669,6 +699,11 @@ class TerrainBackend2: GLSLMaterialBackend
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
+    // (the backend is bound) whether the following draws take their textures from the texture arrays bound to
+    // tileArrayUnit, scarArrayUnit and detailArrayUnit and the layers of the vertices (TerrainMesh.layers)
+    final void setTextureArrays(bool enable){
+        glUniform1i(textureArraysLoc, enable);
+    }
     final void bindColor(Texture color){
         glActiveTexture(GL_TEXTURE5);
         color.bind();
@@ -724,6 +759,10 @@ class TerrainBackend2: GLSLMaterialBackend
 
         glUniform1i(layerLoc, rc.layer);
         glUniform1i(enableHdrLoc, enableHdr);
+        glUniform1i(textureArraysLoc, 0);
+        glUniform1i(tileArrayLoc, tileArrayUnit);
+        glUniform1i(scarArrayLoc, scarArrayUnit);
+        glUniform1i(detailArrayLoc, detailArrayUnit);
 
         glUniform1f(blurMaskLoc, rc.blurMask);
 

@@ -216,33 +216,20 @@ class StaticInstanceBuffer: Owner
     }
 }
 
-class WidgetPlacementProgram: Owner
-{
-    enum tableWidth = to!string(particleTableWidth);
-
-    private string vsText = "
-        #version 330 core
-        precision highp float;
-        precision highp int;
-        precision highp sampler2D;
-
-        layout (location = 0) in vec4 ia_Widget; // x, y, ... (widgets: rotation, 0; static objects: height, absolute)
-
+// The terrain in shaders (GLSL, inserted after the version and precision lines): the map table (height and edge of
+// each vertex), its size, the terrain displacement texture, and the functions that compute heights as SacMap does.
+// Used by the widget placement and by effects that lie on the terrain (FrozenGroundBackend).
+enum string terrainHeightGlsl = "
         uniform sampler2D map;          // entry j*mapColumns+i: height (x) and edge (y) of vertex (i,j), as now
         uniform int mapColumns;
         uniform int mapRows;
         uniform int mapN;               // cells (i,j) exist for 0<=i, i+1<mapN, 0<=j, j+1<mapM (SacMap.getTrianglesWith)
         uniform int mapM;
         uniform sampler2D displacement; // texel (i,j): displacement of vertex (i,j) (the terrain displacement texture)
-        uniform sampler2D chunks;       // 5 entries per falling land chunk: vertex i, j, presentMask; position;
-                                        // baked heights 0..3, 4..7, 8
-        uniform int numChunks;
-
-        out vec4 placement;             // position, w = 1: drawn
 
         vec4 entry(sampler2D table, int k)
         {
-            return texelFetch(table, ivec2(k % " ~ tableWidth ~ ", k / " ~ tableWidth ~ "), 0);
+            return texelFetch(table, ivec2(k % " ~ to!string(particleTableWidth) ~ ", k / " ~ to!string(particleTableWidth) ~ "), 0);
         }
         vec4 mapVertex(int j, int i)
         {
@@ -272,6 +259,61 @@ class WidgetPlacementProgram: Owner
             if (missing == 0) return vec3(h2 - (h2 - h3) - (h2 - h1), h2 - h3, h2 - h1);
             return vec3(h0, h1 - h0, h3 - h0);
         }
+
+        // ObjectState.getHeight (SacMap.getHeight): the ground (getTriangle), on a hole the triangle of the inverted
+        // triangulation (getTriangle!true), outside of the map 0
+        float terrainHeight(vec2 xy)
+        {
+            int ti = int(xy.x / 10.0), tj = int(xy.y / 10.0);
+            if (ti < 0 || ti + 1 >= mapN || tj < 0 || tj + 1 >= mapM) return 0.0;
+            bool e0 = edge(tj, ti), e1 = edge(tj, ti + 1), e2 = edge(tj + 1, ti + 1), e3 = edge(tj + 1, ti);
+            float fx = (xy.x - 10.0 * float(ti)) * 0.1, fy = (xy.y - 10.0 * float(tj)) * 0.1;
+            // getTrianglesWith!false
+            int first = -1, other = -1;
+            if (!e0) { if (!e2 && !e1) first = 3; }
+            else if (!e1 && !e2 && !e3) first = 0;
+            if (!e2) { if (!e0 && !e3) other = 1; }
+            else if (!e0 && !e1 && !e3) other = 2;
+            int a = first != -1 ? first : other, b = first != -1 ? other : -1;
+            int missing = -1;
+            if (a != -1)
+            {
+                if (cellInside(a, fx, fy)) missing = a;
+                else missing = b;
+            }
+            if (missing == -1)
+            {
+                // getTrianglesWith!true
+                first = -1; other = -1;
+                if (e0) { if (!e2 && !e1) first = 1; }
+                else if (!e1 && !e2 && !e3) first = 2;
+                if (!e2) { if (!e0 && !e3) other = 3; }
+                else if (!e0 && !e1 && !e3) other = 0;
+                a = first != -1 ? first : other; b = first != -1 ? other : -1;
+                if (a == -1) { a = 3; b = 1; }
+                missing = (b == -1 || !cellInside(b, fx, fy)) ? a : b;
+            }
+            vec3 plane = cellPlane(ti, tj, missing);
+            return plane.x + plane.y * fx + plane.z * fy;
+        }
+";
+
+class WidgetPlacementProgram: Owner
+{
+    private string vsText = "
+        #version 330 core
+        precision highp float;
+        precision highp int;
+        precision highp sampler2D;
+
+        layout (location = 0) in vec4 ia_Widget; // x, y, ... (widgets: rotation, 0; static objects: height, absolute)
+
+" ~ terrainHeightGlsl ~ "
+        uniform sampler2D chunks;       // 5 entries per falling land chunk: vertex i, j, presentMask; position;
+                                        // baked heights 0..3, 4..7, 8
+        uniform int numChunks;
+
+        out vec4 placement;             // position, w = 1: drawn
 
         // falling land chunks (SacMap.fallingLandChunkTriangle): neighbors k of the removed vertex
         const ivec2 neighborOffsets[9] = ivec2[9](ivec2(-1,-1), ivec2(0,-1), ivec2(1,-1), ivec2(1,0), ivec2(1,1), ivec2(0,1), ivec2(-1,1), ivec2(-1,0), ivec2(0,0));

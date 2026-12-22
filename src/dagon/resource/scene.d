@@ -89,6 +89,8 @@ import dagon.graphics.materials.meshInstanced;
 import dagon.graphics.meshInstances;
 import dagon.graphics.quadInstances;
 import dagon.graphics.materials.tornado;
+import dagon.graphics.materials.frozenGround;
+import dagon.graphics.materials.volcano;
 import dagon.graphics.framebuffer;
 import dagon.graphics.gbuffer;
 import dagon.graphics.deferred;
@@ -402,6 +404,8 @@ class Scene: BaseScene
     InstancedShadelessMorphBackend instancedShadelessMorphBackend;
     InstancedMorphShadowBackend instancedMorphShadowBackend;
     TornadoBackend tornadoMaterialBackend;
+    FrozenGroundBackend frozenGroundMaterialBackend;
+    VolcanoBackend volcanoMaterialBackend;
     InstancedSoulBackend instancedSoulBackend;
     InstancedMinimapBackend instancedMinimapBackend;
     QuadInstanceBuffer quadInstanceBuffer;
@@ -955,6 +959,8 @@ class Scene: BaseScene
         instancedShadelessMorphBackend = New!InstancedShadelessMorphBackend(assetManager);
         instancedMorphShadowBackend = New!InstancedMorphShadowBackend(assetManager);
         tornadoMaterialBackend = New!TornadoBackend(assetManager);
+        frozenGroundMaterialBackend = New!FrozenGroundBackend(assetManager);
+        volcanoMaterialBackend = New!VolcanoBackend(assetManager);
         instancedSoulBackend = New!InstancedSoulBackend(assetManager);
         instancedMinimapBackend = New!InstancedMinimapBackend(assetManager);
         quadInstanceBuffer = New!QuadInstanceBuffer(assetManager);

@@ -94,6 +94,9 @@ public
     import dagon.graphics.meshInstances;
     import dagon.graphics.quadInstances;
     import dagon.graphics.materials.tornado;
+    import dagon.graphics.materials.terrainShadeless;
+    import dagon.graphics.materials.frozenGround;
+    import dagon.graphics.materials.volcano;
     import dagon.graphics.formTarget;
     import dagon.graphics.gbuffer;
     import dagon.graphics.deferred;

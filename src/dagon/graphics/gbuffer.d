@@ -541,6 +541,12 @@ class GBuffer: Owner
     void bind()
     {
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(GL_TRUE);
+        glBlendEquation(GL_FUNC_ADD);
+        // Only the information attachment is blended. In particular, the
+        // position attachment's surface tags must never be blend factors.
+        foreach(i; 0..6) glDisablei(GL_BLEND, cast(GLuint)i);
         glEnablei(GL_BLEND, 6);
         if(glBlendFunci){
             glBlendFunci(6, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -572,13 +578,10 @@ class GBuffer: Owner
 
     void clear()
     {
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glClear(GL_DEPTH_BUFFER_BIT);
         Color4f zero = Color4f(0, 0, 0, 0);
-        Color4f maxv = Color4f(0, 0, 0, 0);
-        glClearBufferfv(GL_COLOR, 1, zero.arrayof.ptr);
-        glClearBufferfv(GL_COLOR, 2, maxv.arrayof.ptr);
-        glClearBufferfv(GL_COLOR, 3, zero.arrayof.ptr);
-        glClearBufferfv(GL_COLOR, 4, zero.arrayof.ptr);
-        glClearBufferfv(GL_COLOR, 5, zero.arrayof.ptr);
+        // Clear every attachment explicitly; glClearColor belongs to the
+        // caller and may have been changed by form or post-processing code.
+        foreach(i; 0..7) glClearBufferfv(GL_COLOR, i, zero.arrayof.ptr);
     }
 }

@@ -295,6 +295,13 @@ class GenericMaterial: Material
                 glBlendFunci(1, GL_SRC_ALPHA, GL_ONE);
             }else glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         }
+        else
+        {
+            // Opaque draws replace their G-buffer values. Do not inherit
+            // blending from a previous transparent or 2D draw.
+            glDisablei(GL_BLEND, 0);
+            glDisablei(GL_BLEND, 1);
+        }
 
         if (iculling.asBool)
         {

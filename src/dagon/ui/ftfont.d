@@ -495,6 +495,7 @@ final class FreeTypeFont: Font
         }else glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
     void unbind(RenderingContext* rc){
+        glDisablei(GL_BLEND, 0);
         glUseProgram(0);
     }
     void setTransformationScaled(Vector3f position,Vector3f scale,RenderingContext* rc){
@@ -552,6 +553,7 @@ final class FreeTypeFont: Font
                 shift += renderGlyph(code, shift);
         } while(ch != UTF8_END && ch != UTF8_ERROR);
 
+        glDisablei(GL_BLEND, 0);
         glUseProgram(0);
     }
 

@@ -839,6 +839,11 @@ class DeferredEnvironmentPass: Owner
 
         glActiveTexture(GL_TEXTURE0);
 
+        // The environment pass replaces the scene radiance. It must not
+        // inherit additive/alpha blending from the preceding frame's HUD.
+        glBlendEquation(GL_FUNC_ADD);
+        glDisablei(GL_BLEND, 0);
+        glDisablei(GL_BLEND, 1);
         glDisable(GL_DEPTH_TEST);
         glDepthMask(GL_FALSE);
         glBindVertexArray(vao);

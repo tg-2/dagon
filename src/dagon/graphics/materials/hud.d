@@ -154,6 +154,7 @@ class HUDMaterialBackend: GLSLMaterialBackend
 
     override void unbind(GenericMaterial mat, RenderingContext* rc)
     {
+        glDisablei(GL_BLEND, 0);
         glUseProgram(0);
     }
 }

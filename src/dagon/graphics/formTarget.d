@@ -32,7 +32,8 @@ class FormTarget: Owner
     int width, height; // of the form drawn now
 
     private GLint[4] savedViewport;
-    private GLint savedFramebuffer;
+    private GLint savedReadFramebuffer, savedDrawFramebuffer;
+    private GLfloat[4] savedClearColor;
     private GLboolean savedScissorTest;
 
     this(Owner o)
@@ -70,12 +71,14 @@ class FormTarget: Owner
     // start drawing a form of w×h pixels: rc is the context to draw it with (y down, like the 2D pass)
     void begin(int w, int h, RenderingContext* screen, RenderingContext* rc)
     {
+        glGetIntegerv(GL_VIEWPORT, savedViewport.ptr);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &savedReadFramebuffer);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &savedDrawFramebuffer);
+        glGetFloatv(GL_COLOR_CLEAR_VALUE, savedClearColor.ptr);
+        savedScissorTest = glIsEnabled(GL_SCISSOR_TEST);
         reserve(w, h);
         width = w;
         height = h;
-        glGetIntegerv(GL_VIEWPORT, savedViewport.ptr);
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &savedFramebuffer);
-        savedScissorTest = glIsEnabled(GL_SCISSOR_TEST);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glDisable(GL_SCISSOR_TEST);
         glViewport(0, 0, textureWidth, textureHeight);
@@ -91,9 +94,12 @@ class FormTarget: Owner
 
     void end()
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, savedFramebuffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, savedReadFramebuffer);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, savedDrawFramebuffer);
         glViewport(savedViewport[0], savedViewport[1], savedViewport[2], savedViewport[3]);
+        glClearColor(savedClearColor[0], savedClearColor[1], savedClearColor[2], savedClearColor[3]);
         if (savedScissorTest) glEnable(GL_SCISSOR_TEST);
+        else glDisable(GL_SCISSOR_TEST);
     }
 }
 

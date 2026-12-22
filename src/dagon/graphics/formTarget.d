@@ -235,6 +235,7 @@ class FormCompositeBackend: Owner
         glBindVertexArray(0);
         glBindTexture(GL_TEXTURE_2D, 0);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_BLEND);
         glUseProgram(0);
     }
 }

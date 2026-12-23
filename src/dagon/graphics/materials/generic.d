@@ -364,14 +364,17 @@ abstract class GLSLMaterialBackend: Owner, GenericMaterialBackend
     {
         super(o);
 
-        const(char*)pvs = vertexShaderSrc().ptr;
-        const(char*)pfs = fragmentShaderSrc().ptr;
+        // with lengths: sources assembled at run time are not zero-terminated
+        string vs = vertexShaderSrc(), fs = fragmentShaderSrc();
+        const(char*)pvs = vs.ptr;
+        const(char*)pfs = fs.ptr;
+        const GLint vsLength = cast(GLint)vs.length, fsLength = cast(GLint)fs.length;
 
         char[1000] infobuffer = 0;
         int infobufferlen = 0;
 
         vertexShader = glCreateShader(GL_VERTEX_SHADER);
-        glShaderSource(vertexShader, 1, &pvs, null);
+        glShaderSource(vertexShader, 1, &pvs, &vsLength);
         glCompileShader(vertexShader);
         GLint success = 0;
         glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &success);
@@ -385,7 +388,7 @@ abstract class GLSLMaterialBackend: Owner, GenericMaterialBackend
         }
 
         fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
-        glShaderSource(fragmentShader, 1, &pfs, null);
+        glShaderSource(fragmentShader, 1, &pfs, &fsLength);
         glCompileShader(fragmentShader);
         success = 0;
         glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &success);

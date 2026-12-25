@@ -133,6 +133,12 @@ class DeferredEnvironmentPass: Owner
         uniform vec3 landSpecular;
         uniform float landGloss;
         uniform float landShadow;
+        // Light of glowing ground (lava) on everything that stands on the land, 256x256 cells of 10 units.
+        // Red: amount of light; green: height of the glowing ground, from landGlowHeight.x (0) to landGlowHeight.y (1).
+        uniform bool useLandGlow;
+        uniform sampler2D landGlow;
+        uniform vec3 landGlowColor;
+        uniform vec2 landGlowHeight;
 
         in vec2 texCoord;
 
@@ -286,6 +292,29 @@ class DeferredEnvironmentPass: Owner
                 color.y * 0.67 +
                 color.z * 0.06
             );
+        }
+
+        // The light comes from the glowing ground below and beside a point: it fades with the height above that ground (and
+        // quickly below it), and surfaces that face the ground get the most.
+        vec3 landGlowLight(vec3 position, vec3 normal, bool directional)
+        {
+            const float rangeAbove = 60.0;
+            const float rangeBelow = 15.0;
+            const float texel = 1.0/256.0;
+            vec2 coord = position.xy/2560.0;
+            vec2 glow = textureLod(landGlow, coord, 0.0).rg;
+            if (glow.r <= 0.0) return vec3(0.0);
+            float above = position.z - mix(landGlowHeight.x, landGlowHeight.y, glow.g);
+            float reach = clamp(1.0 - (above >= 0.0 ? above/rangeAbove : -above/rangeBelow), 0.0, 1.0);
+            float facing = 0.5;
+            if (directional)
+            {
+                vec2 toGlow = vec2(textureLod(landGlow, coord+vec2(texel,0.0), 0.0).r - textureLod(landGlow, coord-vec2(texel,0.0), 0.0).r,
+                                   textureLod(landGlow, coord+vec2(0.0,texel), 0.0).r - textureLod(landGlow, coord-vec2(0.0,texel), 0.0).r);
+                vec3 direction = normalize(vec3(25.0*toGlow, -(max(above,0.0)+5.0)));
+                facing = 0.5*dot(normal,direction)+0.5; // (as for a plane that glows: walls get half)
+            }
+            return landGlowColor*(glow.r*reach*reach*facing);
         }
 
         void main()
@@ -478,6 +507,13 @@ class DeferredEnvironmentPass: Owner
                 radiance = albedo * (vec3(ambientStrength)+ keyColor * keyStrength * diffuse);
             }
 
+            // The land itself has the light of its tiles already (landFloor).
+            if (useLandGlow && info.x != 1.0)
+            {
+                bool isWidget = texelFetch(positionBuffer,landPixel,0).w == 2.0; // (one tint for all faces, see WidgetBackend)
+                radiance += albedo * landGlowLight(worldPos, worldN, !isWidget) * occlusion;
+            }
+
             // Fog
             float linearDepth = abs(eyePos.z);
             float fogFactor = clamp((fogEnd - linearDepth) / (fogEnd - fogStart), 0.0, 1.0);
@@ -535,6 +571,10 @@ class DeferredEnvironmentPass: Owner
     float landGloss = 0;
     float landShadow = 0;
     GLint landTintLoc, landFloorLoc, landSpecularLoc, landGlossLoc, landShadowLoc;
+    GLuint landGlowTexture = 0; // 0: no glowing ground
+    Vector3f landGlowColor = Vector3f(0,0,0);
+    Vector2f landGlowHeight = Vector2f(0,0); // lowest, highest
+    GLint useLandGlowLoc, landGlowLoc, landGlowColorLoc, landGlowHeightLoc;
     bool enableNttLighting = false;
     bool enableHdr = false;
 
@@ -676,6 +716,10 @@ class DeferredEnvironmentPass: Owner
         landSpecularLoc = glGetUniformLocation(envPassShaderProgram, "landSpecular");
         landGlossLoc = glGetUniformLocation(envPassShaderProgram, "landGloss");
         landShadowLoc = glGetUniformLocation(envPassShaderProgram, "landShadow");
+        useLandGlowLoc = glGetUniformLocation(envPassShaderProgram, "useLandGlow");
+        landGlowLoc = glGetUniformLocation(envPassShaderProgram, "landGlow");
+        landGlowColorLoc = glGetUniformLocation(envPassShaderProgram, "landGlowColor");
+        landGlowHeightLoc = glGetUniformLocation(envPassShaderProgram, "landGlowHeight");
 
         camProjectionMatrixLoc = glGetUniformLocation(envPassShaderProgram, "camProjectionMatrix");
         camViewMatrixLoc = glGetUniformLocation(envPassShaderProgram, "camViewMatrix");
@@ -836,6 +880,12 @@ class DeferredEnvironmentPass: Owner
         glUniform3fv(landSpecularLoc,1,landSpecular.arrayof.ptr);
         glUniform1f(landGlossLoc,landGloss);
         glUniform1f(landShadowLoc,landShadow);
+        glActiveTexture(GL_TEXTURE10);
+        glBindTexture(GL_TEXTURE_2D,landGlowTexture);
+        glUniform1i(landGlowLoc,10);
+        glUniform1i(useLandGlowLoc,landGlowTexture!=0);
+        glUniform3fv(landGlowColorLoc,1,landGlowColor.arrayof.ptr);
+        glUniform2fv(landGlowHeightLoc,1,landGlowHeight.arrayof.ptr);
 
         glActiveTexture(GL_TEXTURE0);
 
@@ -875,6 +925,8 @@ class DeferredEnvironmentPass: Owner
         glActiveTexture(GL_TEXTURE8);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE9);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE10);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE7);
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0);

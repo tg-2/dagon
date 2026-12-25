@@ -110,6 +110,8 @@ class TerrainBackend2: GLSLMaterialBackend
 
         uniform int layer;
         uniform bool enableHdr;
+        // Emission of lava, as the energy of a shadeless material: colorTexture has 1-(amount of lava) in alpha.
+        uniform vec3 lavaEnergy;
 
         uniform sampler2D diffuseTexture;
         uniform sampler2D detailTexture;
@@ -237,6 +239,12 @@ class TerrainBackend2: GLSLMaterialBackend
                 colorColor = textureLod(colorTexture,coord+vec2(0.5/256.0),0.0);
                 emission = vec3(0.0);
             }
+            if (textureArrays && lavaEnergy.r > 0.0) // (only the tiles, not the edge of the map and the bottom)
+            {
+                float lava = 1.0-textureLod(colorTexture,coord+vec2(0.5/256.0),0.0).a;
+                float heat = smoothstep(0.05,0.3,diffuseColor.g-diffuseColor.b); // (the crust and the rock at the shore stay dark)
+                emission += pow(diffuseColor.rgb,vec3(2.2))*lavaEnergy*(lava*heat);
+            }
 
             float geomMask = float(layer > 0);
 
@@ -256,6 +264,8 @@ class TerrainBackend2: GLSLMaterialBackend
     GLint layerLoc;
     GLint enableHdrLoc;
     bool enableHdr = false;
+    GLint lavaEnergyLoc;
+    Vector3f lavaEnergy = Vector3f(0.0f,0.0f,0.0f); // 0: lava is drawn as other ground
 
     GLint modelViewMatrixLoc;
     GLint projectionMatrixLoc;
@@ -534,6 +544,7 @@ class TerrainBackend2: GLSLMaterialBackend
 
         layerLoc = glGetUniformLocation(shaderProgram, "layer");
         enableHdrLoc = glGetUniformLocation(shaderProgram, "enableHdr");
+        lavaEnergyLoc = glGetUniformLocation(shaderProgram, "lavaEnergy");
 
         modelViewMatrixLoc = glGetUniformLocation(shaderProgram, "modelViewMatrix");
         projectionMatrixLoc = glGetUniformLocation(shaderProgram, "projectionMatrix");
@@ -759,6 +770,7 @@ class TerrainBackend2: GLSLMaterialBackend
 
         glUniform1i(layerLoc, rc.layer);
         glUniform1i(enableHdrLoc, enableHdr);
+        glUniform3fv(lavaEnergyLoc, 1, lavaEnergy.arrayof.ptr);
         glUniform1i(textureArraysLoc, 0);
         glUniform1i(tileArrayLoc, tileArrayUnit);
         glUniform1i(scarArrayLoc, scarArrayUnit);

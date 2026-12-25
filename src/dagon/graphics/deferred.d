@@ -133,7 +133,7 @@ class DeferredEnvironmentPass: Owner
         uniform vec3 landSpecular;
         uniform float landGloss;
         uniform float landShadow;
-        // Light of glowing ground (lava) on everything that stands on the land, 256x256 cells of 10 units.
+        // Light of glowing ground (lava) on the land around it and on everything that stands there, 256x256 cells of 10 units.
         // Red: amount of light; green: height of the glowing ground, from landGlowHeight.x (0) to landGlowHeight.y (1).
         uniform bool useLandGlow;
         uniform sampler2D landGlow;
@@ -507,8 +507,7 @@ class DeferredEnvironmentPass: Owner
                 radiance = albedo * (vec3(ambientStrength)+ keyColor * keyStrength * diffuse);
             }
 
-            // The land itself has the light of its tiles already (landFloor).
-            if (useLandGlow && info.x != 1.0)
+            if (useLandGlow)
             {
                 bool isWidget = texelFetch(positionBuffer,landPixel,0).w == 2.0; // (one tint for all faces, see WidgetBackend)
                 radiance += albedo * landGlowLight(worldPos, worldN, !isWidget) * occlusion;

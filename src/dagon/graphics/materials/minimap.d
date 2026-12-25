@@ -81,6 +81,8 @@ class MinimapMaterialBackend: GLSLMaterialBackend
 
         uniform vec4 color;
 
+        uniform vec3 lavaEnergy; // 0: no lava
+
         in vec2 screenPos;
         in vec2 texCoord;
         out vec4 frag_color;
@@ -91,6 +93,16 @@ class MinimapMaterialBackend: GLSLMaterialBackend
             if(dot(diff,diff)>radiusSq)
                 discard;
             frag_color = color*texture(diffuseTexture, texCoord);
+            if(lavaEnergy.r>0.0)
+            {
+                // Lava as it looks in the 3D view: the emission of TerrainBackend2 (only the hot pixels), then the ACES curve
+                // of PostFilterHDR with the default exposure. The minimap is drawn after that filter.
+                vec3 diffuse = texture(diffuseTexture, texCoord).rgb;
+                float heat = smoothstep(0.05,0.3,diffuse.g-diffuse.b);
+                vec3 x = pow(diffuse,vec3(2.2))*lavaEnergy*(0.5*0.6);
+                x = clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0);
+                frag_color.rgb = mix(frag_color.rgb,pow(x,vec3(1.0/2.2)),heat);
+            }
         }
     };
 
@@ -103,6 +115,7 @@ class MinimapMaterialBackend: GLSLMaterialBackend
     GLint centerLoc;
     GLint radiusSqLoc;
     GLint colorLoc;
+    GLint lavaEnergyLoc;
 
     this(Owner o)
     {
@@ -114,6 +127,7 @@ class MinimapMaterialBackend: GLSLMaterialBackend
         centerLoc = glGetUniformLocation(shaderProgram, "center");
         radiusSqLoc = glGetUniformLocation(shaderProgram, "radiusSq");
         colorLoc = glGetUniformLocation(shaderProgram, "color");
+        lavaEnergyLoc = glGetUniformLocation(shaderProgram, "lavaEnergy");
     }
 
     final void setModelViewMatrix(Matrix4x4f modelViewMatrix){
@@ -136,6 +150,12 @@ class MinimapMaterialBackend: GLSLMaterialBackend
     }
     final void setColor(Color4f color){
         glUniform4fv(colorLoc,1,color.arrayof.ptr);
+    }
+    Vector3f lavaEnergy=Vector3f(0.0f,0.0f,0.0f); // (see TerrainBackend2)
+    // whether what is drawn next is lava (off after bind)
+    final void setLava(bool lava){
+        auto energy=lava?lavaEnergy:Vector3f(0.0f,0.0f,0.0f);
+        glUniform3fv(lavaEnergyLoc,1,energy.arrayof.ptr);
     }
 
     override void bind(GenericMaterial mat, RenderingContext* rc)
@@ -161,6 +181,7 @@ class MinimapMaterialBackend: GLSLMaterialBackend
         glUniform2fv(centerLoc,1,center.arrayof.ptr);
         glUniform1f(radiusSqLoc,radius*radius);
         glUniform4fv(colorLoc,1,color.arrayof.ptr);
+        setLava(false);
     }
 
     override void unbind(GenericMaterial mat, RenderingContext* rc)

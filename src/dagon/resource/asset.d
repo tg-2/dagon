@@ -237,12 +237,14 @@ class AssetManager: Owner
     {
         nextLoadingPercentage = 0.0f;
         monitorTimer = Duration.zero;
-        loadingThread.start();
+        version(WebAssembly) threadFunc(); // (no threads)
+        else loadingThread.start();
     }
 
     bool isLoading()
     {
-        return loadingThread.isRunning;
+        version(WebAssembly) return false;
+        else return loadingThread.isRunning;
     }
 
     bool loadThreadUnsafePart()

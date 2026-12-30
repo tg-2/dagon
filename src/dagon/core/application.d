@@ -46,6 +46,11 @@ import derelict.freetype.ft;
 
 import dagon.core.event;
 
+version(WebAssembly){ // (provided by the platform layer of the engine)
+    alias FrameCallback = bool delegate();
+    extern(C) void web_run_main_loop(FrameCallback frame);
+}
+
 void exitWithError(string message)
 {
     writeln(message);
@@ -285,13 +290,19 @@ class Application: EventListener
     {
         onRender(); // for lazy initialization
         foreach(i;0..2) eventManager.update();
-        while(eventManager.running)
-        {
-            beginRender();
-            onUpdate(eventManager.deltaTime);
-            onRender();
-            endRender();
-        }
+        version(WebAssembly) web_run_main_loop(&frame); // (the browser calls frame, this does not return)
+        else while(frame()) {}
+    }
+
+    // one iteration of the main loop, returns false once the application has to exit
+    bool frame()
+    {
+        if(!eventManager.running) return false;
+        beginRender();
+        onUpdate(eventManager.deltaTime);
+        onRender();
+        endRender();
+        return eventManager.running;
     }
 
     void beginRender()

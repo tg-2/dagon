@@ -154,6 +154,9 @@ class DeferredEnvironmentPass: Owner
             vec4 c = (coord + vec4(v.x, v.y, 0.0, 0.0)) / coord.w;
             c.w = c.z;
             c.z = layer;
+            #ifdef WEBGL // (no GL_CLAMP_TO_BORDER)
+                if (any(lessThan(c.xy, vec2(0.0))) || any(greaterThan(c.xy, vec2(1.0)))) return 1.0;
+            #endif
             float s = texture(depths, c);
             return s;
         }

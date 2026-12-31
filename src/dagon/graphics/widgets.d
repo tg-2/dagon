@@ -4,7 +4,7 @@
  * frame, which the draw passes (WidgetBackend, WidgetShadowBackend) read.
  * The height is computed as in sacengine's SacMap.getGroundHeight: the triangle of the cell (holes from the edges),
  * plane through the map heights plus the terrain displacement texture at its corners. Widgets over holes are on a
- * falling land chunk (they fall with it) or hidden.
+ * falling land chunk (they fall with it) or hidden. They can fade out with the distance (fadeRange).
  * Static objects (buildings) use the same placement with StaticInstanceBuffer: each instance keeps its height above the
  * ground, so the instances only change when objects appear, disappear or change visibility, not when the terrain moves.
  * OpenGL 3.3 core, using only features that are also in OpenGL ES 3.0 / WebGL 2.
@@ -24,7 +24,8 @@ import dagon.graphics.mesh;
 import dagon.graphics.particleInstances: ParticleTable, particleTableWidth;
 
 // The widgets of one type: instances (x, y, rotation around the z axis, 0) and their computed positions
-// (x, y, z, w = 1 if drawn), attributes 4 (position) and 5 (instance) of the draw passes.
+// (x, y, z, w = visibility: 0 if not drawn, less than 1 if fading out), attributes 4 (position) and 5 (instance) of the
+// draw passes.
 class WidgetInstanceBuffer: Owner
 {
     GLuint instanceVbo;
@@ -312,8 +313,18 @@ class WidgetPlacementProgram: Owner
         uniform sampler2D chunks;       // 5 entries per falling land chunk: vertex i, j, presentMask; position;
                                         // baked heights 0..3, 4..7, 8
         uniform int numChunks;
+        uniform vec2 fadeCenter;        // the camera
+        uniform float fadeRange;        // horizontal distance from which on nothing is drawn, 0: no limit
 
-        out vec4 placement;             // position, w = 1: drawn
+        out vec4 placement;             // position, w = visibility (0: not drawn)
+
+        // as in the original (WIDGET::DrawWidgetList): full up to 80% of the range, then linear in the squared distance
+        float visibility(vec2 xy)
+        {
+            if (fadeRange <= 0.0) return 1.0;
+            vec2 d = (xy - fadeCenter) / fadeRange;
+            return clamp((1.0 - dot(d, d)) / (1.0 - 0.8 * 0.8), 0.0, 1.0);
+        }
 
         // falling land chunks (SacMap.fallingLandChunkTriangle): neighbors k of the removed vertex
         const ivec2 neighborOffsets[9] = ivec2[9](ivec2(-1,-1), ivec2(0,-1), ivec2(1,-1), ivec2(1,0), ivec2(1,1), ivec2(0,1), ivec2(-1,1), ivec2(-1,0), ivec2(0,0));
@@ -355,7 +366,7 @@ class WidgetPlacementProgram: Owner
                 if (missing != -1)
                 {
                     vec3 plane = cellPlane(ti, tj, missing);
-                    placement = vec4(xy, plane.x + plane.y * fx + plane.z * fy, 1.0);
+                    placement = vec4(xy, plane.x + plane.y * fx + plane.z * fy, visibility(xy));
                     return;
                 }
             }
@@ -386,7 +397,7 @@ class WidgetPlacementProgram: Owner
                     if (u < -1e-5 || v < -1e-5 || w < -1e-5) continue;
                     float center = h2.x;
                     float z = u * (chunkHeight(h0, h1, h2, t.x) - center) + v * (chunkHeight(h0, h1, h2, t.y) - center) + w * (chunkHeight(h0, h1, h2, t.z) - center);
-                    placement = vec4(position.xy + local, position.z + z, 1.0);
+                    placement = vec4(position.xy + local, position.z + z, visibility(position.xy + local));
                     return;
                 }
             }
@@ -406,7 +417,7 @@ class WidgetPlacementProgram: Owner
     ";
 
     GLuint shaderProgram, vertexShader, fragmentShader;
-    GLint mapLoc, mapColumnsLoc, mapRowsLoc, mapNLoc, mapMLoc, displacementLoc, chunksLoc, numChunksLoc;
+    GLint mapLoc, mapColumnsLoc, mapRowsLoc, mapNLoc, mapMLoc, displacementLoc, chunksLoc, numChunksLoc, fadeCenterLoc, fadeRangeLoc;
 
     enum mapUnit = 0, displacementUnit = 1, chunksUnit = 2;
 
@@ -458,6 +469,8 @@ class WidgetPlacementProgram: Owner
         displacementLoc = glGetUniformLocation(shaderProgram, "displacement");
         chunksLoc = glGetUniformLocation(shaderProgram, "chunks");
         numChunksLoc = glGetUniformLocation(shaderProgram, "numChunks");
+        fadeCenterLoc = glGetUniformLocation(shaderProgram, "fadeCenter");
+        fadeRangeLoc = glGetUniformLocation(shaderProgram, "fadeRange");
     }
 
     ~this()
@@ -467,20 +480,21 @@ class WidgetPlacementProgram: Owner
         glDeleteShader(fragmentShader);
     }
 
-    // compute the positions of the widgets of buffer into buffer.placementVbo
+    // compute the positions of the widgets of buffer into buffer.placementVbo; with a fadeRange, they fade out with the
+    // horizontal distance from fadeCenter
     void run(WidgetInstanceBuffer buffer, ParticleTable map, int mapColumns, int mapRows, int mapN, int mapM,
-             GLuint displacementTexture, ParticleTable chunks, int numChunks)
+             GLuint displacementTexture, ParticleTable chunks, int numChunks, Vector2f fadeCenter = Vector2f(0.0f, 0.0f), float fadeRange = 0.0f)
     {
-        run(buffer.computeVao, buffer.placementVbo, buffer.count, map, mapColumns, mapRows, mapN, mapM, displacementTexture, chunks, numChunks);
+        run(buffer.computeVao, buffer.placementVbo, buffer.count, map, mapColumns, mapRows, mapN, mapM, displacementTexture, chunks, numChunks, fadeCenter, fadeRange);
     }
     // the same for static objects (the ground under them; their height above it is added when drawing)
     void run(StaticInstanceBuffer buffer, ParticleTable map, int mapColumns, int mapRows, int mapN, int mapM,
              GLuint displacementTexture, ParticleTable chunks, int numChunks)
     {
-        run(buffer.computeVao, buffer.placementVbo, buffer.count, map, mapColumns, mapRows, mapN, mapM, displacementTexture, chunks, numChunks);
+        run(buffer.computeVao, buffer.placementVbo, buffer.count, map, mapColumns, mapRows, mapN, mapM, displacementTexture, chunks, numChunks, Vector2f(0.0f, 0.0f), 0.0f);
     }
     private void run(GLuint computeVao, GLuint placementVbo, int count, ParticleTable map, int mapColumns, int mapRows,
-                     int mapN, int mapM, GLuint displacementTexture, ParticleTable chunks, int numChunks)
+                     int mapN, int mapM, GLuint displacementTexture, ParticleTable chunks, int numChunks, Vector2f fadeCenter, float fadeRange)
     {
         if (!count) return;
         glUseProgram(shaderProgram);
@@ -494,6 +508,8 @@ class WidgetPlacementProgram: Owner
         glUniform1i(displacementLoc, displacementUnit);
         chunks.bind(chunksUnit); glUniform1i(chunksLoc, chunksUnit);
         glUniform1i(numChunksLoc, numChunks);
+        glUniform2f(fadeCenterLoc, fadeCenter.x, fadeCenter.y);
+        glUniform1f(fadeRangeLoc, fadeRange);
 
         glEnable(GL_RASTERIZER_DISCARD);
         glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, placementVbo);

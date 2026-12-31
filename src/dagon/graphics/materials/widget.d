@@ -4,6 +4,7 @@
  * WidgetBackend has the fragment shader of GeometryPassBackend (so subclasses can change it the same way),
  * WidgetShadowBackend the one of ShadowBackend, WidgetShadelessBackend the one of ShadelessBackend (transparent and
  * additive parts, e.g. of crystals, drawn in the transparent pass).
+ * Widgets are cut out where the filtered alpha is below one half (see cutOut), for all other objects only alpha 0 is.
  * StaticBackend, StaticShadowBackend and StaticShadelessBackend do the same for static objects (buildings,
  * StaticInstanceBuffer): rotation, scale, height above the ground and information of each instance.
  * OpenGL 3.3 core, using only features that are also in OpenGL ES 3.0 / WebGL 2.
@@ -12,7 +13,8 @@ module dagon.graphics.materials.widget;
 
 import derelict.opengl;
 import dagon.graphics.light : LightManager, frustumIntersectsSphere;
-import std.string : replace;
+import std.exception : enforce;
+import std.string : indexOf, replace;
 
 import dagon.core.ownership;
 import dagon.graphics.rc;
@@ -34,6 +36,15 @@ enum widgetPlacementGLSL = "
             return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
         }
 ";
+
+// The textures of widgets have a transparent color. Where such a texture is filtered, alpha is between 0 and 1 and the edge
+// of the visible part is at one half. (With a test for alpha 0, everything next to a visible texel is visible, too.)
+private string cutOut(string fragmentShader)
+{
+    enum test = "if (diffuseColor.a == 0.0f)";
+    enforce(fragmentShader.indexOf(test) >= 0, "widget: alpha test missing");
+    return fragmentShader.replace(test, "if (diffuseColor.a < 0.5)");
+}
 
 class WidgetBackend: GeometryPassBackend
 {
@@ -106,9 +117,9 @@ class WidgetBackend: GeometryPassBackend
 
     override string fragmentShaderSrc()
     {
-        // Preserve the winter mod's coating insertion point and the normal
-        // geometry alpha test. Position.w tags opaque widgets for both passes.
-        return super.fragmentShaderSrc()
+        // Preserve the winter mod's coating insertion point.
+        // Position.w tags opaque widgets for both passes.
+        return cutOut(super.fragmentShaderSrc())
             .replace("uniform vec4 information;", "uniform vec4 information; flat in vec3 widgetTint;")
             .replace("frag_color = vec4(diffuseColor.rgb, geomMask);", "frag_color = vec4(diffuseColor.rgb * widgetTint, geomMask);")
             .replace("frag_position = vec4(eyePosition, geomMask);", "frag_position = vec4(eyePosition, 2.0);");
@@ -210,6 +221,7 @@ class WidgetShadowBackend: ShadowBackend
     ";
 
     override string vertexShaderSrc() { return widgetVsText; }
+    override string fragmentShaderSrc() { return cutOut(super.fragmentShaderSrc()); }
 
     GLint viewMatrixLoc;
 

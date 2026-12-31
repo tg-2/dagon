@@ -5,6 +5,8 @@
  * WidgetShadowBackend the one of ShadowBackend, WidgetShadelessBackend the one of ShadelessBackend (transparent and
  * additive parts, e.g. of crystals, drawn in the transparent pass).
  * Widgets are cut out where the filtered alpha is below one half (see cutOut), for all other objects only alpha 0 is.
+ * While they fade out with the distance, opaque parts are drawn with an ordered dither pattern (they are lit in the
+ * deferred pass, so they cannot be blended), transparent parts are blended, and the shadow ends at half visibility.
  * StaticBackend, StaticShadowBackend and StaticShadelessBackend do the same for static objects (buildings,
  * StaticInstanceBuffer): rotation, scale, height above the ground and information of each instance.
  * OpenGL 3.3 core, using only features that are also in OpenGL ES 3.0 / WebGL 2.
@@ -27,7 +29,7 @@ import dagon.graphics.materials.meshInstanced: instanceInformationFragment;
 
 // rotation of a model vertex around the z axis and translation to the computed position
 enum widgetPlacementGLSL = "
-        layout (location = 4) in vec4 ia_Placement; // position, w = 1: drawn
+        layout (location = 4) in vec4 ia_Placement; // position, w = visibility (0: not drawn, see WidgetPlacementProgram)
         layout (location = 5) in vec4 ia_Widget;    // x, y, rotation around the z axis, 0
 
         vec3 widgetRotate(vec3 v)
@@ -45,6 +47,18 @@ private string cutOut(string fragmentShader)
     enforce(fragmentShader.indexOf(test) >= 0, "widget: alpha test missing");
     return fragmentShader.replace(test, "if (diffuseColor.a < 0.5)");
 }
+
+// 4x4 ordered dithering: a visibility of 1 is above all thresholds, 0 below
+private enum widgetDitherGLSL = "
+        flat in float widgetVisibility;
+        float ditherThreshold()
+        {
+            ivec2 p = ivec2(gl_FragCoord.xy) & 3;
+            int q = p.x ^ p.y;
+            int i = ((q & 1) << 3) | ((p.y & 1) << 2) | (q & 2) | ((p.y & 2) >> 1);
+            return (float(i) + 0.5) / 16.0;
+        }
+";
 
 class WidgetBackend: GeometryPassBackend
 {
@@ -66,6 +80,7 @@ class WidgetBackend: GeometryPassBackend
         uniform int widgetCount;
         uniform vec4 widgetLights[8];
         flat out vec3 widgetTint;
+        flat out float widgetVisibility;
 
         vec3 sampleWidget(vec3 root)
         {
@@ -95,7 +110,8 @@ class WidgetBackend: GeometryPassBackend
         void main()
         {
             texCoord = va_Texcoord;
-            if (ia_Placement.w < 0.5) // not on the ground: degenerate triangle
+            widgetVisibility = ia_Placement.w;
+            if (ia_Placement.w <= 0.0) // not on the ground or too far away: degenerate triangle
             {
                 eyeNormal = vec3(0.0, 0.0, 1.0);
                 eyePosition = vec3(0.0);
@@ -120,7 +136,8 @@ class WidgetBackend: GeometryPassBackend
         // Preserve the winter mod's coating insertion point.
         // Position.w tags opaque widgets for both passes.
         return cutOut(super.fragmentShaderSrc())
-            .replace("uniform vec4 information;", "uniform vec4 information; flat in vec3 widgetTint;")
+            .replace("if (diffuseColor.a < 0.5)", "if (diffuseColor.a < 0.5 || widgetVisibility < ditherThreshold())")
+            .replace("uniform vec4 information;", "uniform vec4 information; flat in vec3 widgetTint;" ~ widgetDitherGLSL)
             .replace("frag_color = vec4(diffuseColor.rgb, geomMask);", "frag_color = vec4(diffuseColor.rgb * widgetTint, geomMask);")
             .replace("frag_position = vec4(eyePosition, geomMask);", "frag_position = vec4(eyePosition, 2.0);");
     }
@@ -252,11 +269,13 @@ class WidgetShadelessBackend: ShadelessBackend
         layout (location = 2) in vec2 va_Texcoord;
 " ~ widgetPlacementGLSL ~ "
         out vec2 texCoord;
+        flat out float widgetVisibility;
 
         void main()
         {
             texCoord = va_Texcoord;
-            if (ia_Placement.w < 0.5)
+            widgetVisibility = ia_Placement.w;
+            if (ia_Placement.w <= 0.0)
             {
                 gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
                 return;
@@ -266,6 +285,12 @@ class WidgetShadelessBackend: ShadelessBackend
     ";
 
     override string vertexShaderSrc() { return widgetVsText; }
+    override string fragmentShaderSrc()
+    {
+        return super.fragmentShaderSrc()
+            .replace("uniform vec4 information;", "uniform vec4 information; flat in float widgetVisibility;")
+            .replace("col.a * alpha);", "col.a * alpha * widgetVisibility);");
+    }
 
     GLint viewMatrixLoc;
 

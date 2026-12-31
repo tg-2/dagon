@@ -1024,6 +1024,40 @@ class Scene: BaseScene
         // particleMaterialBackend = New!ParticleBackend(gbuffer, assetManager);
     }
 
+    // new size of the image, for the next frame (the size of the window does not change)
+    void resize(int width, int height)
+    in
+    {
+        assert(width>0&&height>0);
+    }
+    do
+    {
+        if (this.width==width && this.height==height)
+            return;
+        this.width=width;
+        this.height=height;
+
+        rc3d.width=width;
+        rc3d.height=height;
+        rc3d.projectionMatrix = perspectiveMatrix(62.0f, cast(float)width/cast(float)height*aspectDistortion, 0.1f, 10000.0f);
+        rc2d.width=width;
+        rc2d.height=height;
+        rc2d.projectionMatrix = orthoMatrix(0.0f, width, height, 0.0f, 0.0f, 100.0f);
+
+        if (sceneFramebuffer is null) // (not allocated yet)
+            return;
+        foreach(b; gbuffers)
+            b.resize(width, height);
+        sceneFramebuffer.resize(width, height);
+        // (as in onAllocate; a texture needs at least one pixel)
+        hblurredFramebuffer.resize(max(width / 2, 1), max(height / 2, 1));
+        vblurredFramebuffer.resize(max(width / 2, 1), max(height / 2, 1));
+        hdrPrepassFramebuffer.resize(width, height);
+        foreach(f; postFilters.data)
+            if (f.outputBuffer !is null)
+                f.outputBuffer.resize(width, height);
+    }
+
     PostFilter addFilter(PostFilter f)
     {
         postFilters.append(f);
